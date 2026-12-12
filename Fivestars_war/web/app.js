@@ -807,6 +807,7 @@
         layoutList:['M4 4h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z',
                     'M4 14h5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z',
                     'M14 5h7', 'M14 10h7', 'M14 15h7', 'M14 20h7'],
+        crosshair: ['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', 'M22 12h-4', 'M6 12H2', 'M12 6V2', 'M12 22v-4'],
         list:      ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
         timer:     ['M10 2h4', 'M12 14l3-3', 'M20 14a8 8 0 1 1-16 0 8 8 0 0 1 16 0'],
         star:      ['M12 3.5l2.4 5.4 5.6.6-4.2 3.9 1.2 5.9-5-2.9-5 2.9 1.2-5.9L4 9.5l5.6-.6z'],
@@ -1191,6 +1192,7 @@
     var VIEWS = [
         { key: 'squads', name: 'Squads', icon: 'users', el: 'viewSquads' },
         { key: 'squad', name: 'My squad', icon: 'userCheck', el: 'viewSquad' },
+        { key: 'gunsmith', name: 'Gunsmith', icon: 'crosshair', el: 'viewGunsmith' },
         { key: 'settings', name: 'Settings', icon: 'layout', el: 'viewSettings' }
     ];
 
@@ -1241,6 +1243,11 @@
         viewTabs.squad.classList.toggle('live', inSquad);
         viewTabs.squads.style.display = inSquad && !demo ? 'none' : '';
 
+        var gsOn = inSquad && !!hub.squad.gunsmith;
+
+        if (viewTabs.gunsmith) viewTabs.gunsmith.style.display = gsOn ? '' : 'none';
+        if (view === 'gunsmith' && !gsOn) view = inSquad ? 'squad' : 'squads';
+
         if (demo) return;
 
         if (view === 'squad' && !inSquad) view = 'squads';
@@ -1270,6 +1277,8 @@
             requestAnimationFrame(refreshAll);
             return;
         }
+
+        if (key === 'gunsmith') loadGunsmith();
 
         refreshHub();
     }
@@ -1542,6 +1551,379 @@
             refreshHub();
         });
     }
+
+    /* ── Gunsmith ────────────────────────────────────────────────────────
+       Pick-10 pistol builder. The concept: the weapon sits in the middle, every
+       slot is a socket on a dashed leader line, and the attachments wait in a
+       tray underneath. Drag one onto its socket to fit it, drag it off the
+       weapon to remove it (a plain click on a tile does the same).
+
+       The server owns every rule (slots, costs, the budget, the lock) and is
+       the only thing that hands out the pistol; this only draws the menu and
+       sends back one item per slot. It is NOT part of the two-second poll: it
+       loads when the tab opens and redraws when you act, so nothing moves under
+       the cursor. */
+
+    var gunEl = document.getElementById('viewGunsmith');
+    var gun = null;          // last reply from the server
+    var gunDraft = {};       // slot key -> chosen item (not yet equipped)
+    var gunBusy = false;
+    var gunSnap = null;      // item that was just fitted (plays the snap animation)
+    var gunDrag = null;      // drag in progress
+    var gunBound = false;
+    var gunMoved = false;    // true right after a real drag, so its trailing click is ignored
+
+    // Where each slot's leader line starts on the weapon and where its socket
+    // sits, in % of the weapon box: [pointX, pointY, socketX, socketY].
+    var GS_LAYOUT = {
+        muzzle: [82, 22, 112, 6],
+        sight:  [46, 12, 26, -10],
+        under:  [64, 48, 114, 64],
+        mag:    [32, 80, 2, 108],
+        camo:   [56, 58, 70, 116]
+    };
+    var GS_SPARE = [[50, 50, 50, 120], [50, 50, 50, -14], [50, 50, -12, 50], [50, 50, 112, 30]];
+
+    /** An empty Lua table comes over as [] (an array). Named properties on an array vanish in
+        JSON.stringify, which is what made every build arrive empty. Always work on a plain object. */
+    function gunPlain(src) {
+        var out = {};
+
+        if (src && !Array.isArray(src)) {
+            Object.keys(src).forEach(function (k) { out[k] = src[k]; });
+        }
+
+        return out;
+    }
+
+    function gunImg(name) {
+        return (window.FS_IMG_BASE || 'nui://ox_inventory/web/images/') + name;
+    }
+
+    function gunSlotOf(item) {
+        for (var i = 0; i < gun.slots.length; i++) {
+            for (var j = 0; j < gun.slots[i].options.length; j++) {
+                if (gun.slots[i].options[j].item === item) return { slot: gun.slots[i], opt: gun.slots[i].options[j] };
+            }
+        }
+        return null;
+    }
+
+    function gunOption(slot, item) {
+        for (var i = 0; i < slot.options.length; i++) if (slot.options[i].item === item) return slot.options[i];
+        return null;
+    }
+
+    function gunUsed(draft) {
+        var used = 0;
+
+        gun.slots.forEach(function (slot) {
+            var opt = draft[slot.key] ? gunOption(slot, draft[slot.key]) : null;
+            if (opt) used += opt.cost;
+        });
+
+        return used;
+    }
+
+    function gunSame(a, b) {
+        return gun.slots.every(function (slot) { return (a[slot.key] || null) === (b[slot.key] || null); });
+    }
+
+    /** Fit or remove one attachment. One per slot; refused when it would pass the budget. */
+    function gunSet(item, fit) {
+        var hit = gunSlotOf(item);
+
+        if (!hit || gun.locked || gunBusy) return;
+
+        if (fit) {
+            var current = gunDraft[hit.slot.key] ? gunOption(hit.slot, gunDraft[hit.slot.key]) : null;
+            var next = gunUsed(gunDraft) - (current ? current.cost : 0) + hit.opt.cost;
+
+            if (next > gun.budget) {
+                toast('Not enough points left for that.', true);
+                return;
+            }
+
+            gunDraft[hit.slot.key] = item;
+            gunSnap = item;
+        } else if (gunDraft[hit.slot.key] === item) {
+            delete gunDraft[hit.slot.key];
+            gunSnap = null;
+        }
+
+        renderGunsmith();
+    }
+
+    function loadGunsmith() {
+        post('hubAction', { action: 'gunsmith', args: [] }, function (res) {
+            if (!res || !res.ok) {
+                gun = null;
+                gunEl.textContent = '';
+                el('p', 'note', gunEl).textContent = (res && res.message) || 'The gunsmith is not available.';
+                return;
+            }
+
+            gun = res;
+            res.build = gunPlain(res.build);
+            gun = res;
+            gunDraft = gunPlain(res.build);
+            gunSnap = null;
+            renderGunsmith();
+        });
+    }
+
+    function gunVisual(parent, opt) {
+        if (opt.img) {
+            var img = el('img', null, parent);
+
+            img.src = gunImg(opt.img);
+            img.alt = '';
+            img.draggable = false;
+            return img;
+        }
+
+        var sw = el('span', 'gs-sw', parent);
+
+        sw.style.background = opt.swatch || '#6b6b6b';
+        return sw;
+    }
+
+    function renderGunsmith() {
+        if (!gun) return;
+
+        var used = gunUsed(gunDraft);
+        var locked = !!gun.locked;
+        var dirty = !gunSame(gunDraft, gun.build || {});
+
+        gunEl.textContent = '';
+
+        var root = el('div', 'gs', gunEl);
+
+        // Top bar: what you are building, and the Pick-N meter.
+        var top = el('div', 'gs-top', root);
+        var title = el('div', 'gs-name', top);
+
+        el('small', null, title).textContent = 'Gunsmith // Pistol';
+        el('b', null, title).textContent = gun.weapon;
+
+        var meter = el('div', 'gs-meter', top);
+
+        el('span', 'gs-pick', meter).textContent = 'PICK ' + gun.budget;
+
+        var pips = el('span', 'gs-pips', meter);
+
+        for (var p = 0; p < gun.budget; p++) el('i', p < used ? 'on' : '', pips);
+
+        el('b', null, meter).textContent = used + ' / ' + gun.budget;
+
+        if (locked) el('p', 'gs-note warn', root).textContent = gun.locked;
+        else if (!gun.has) el('p', 'gs-note', root).textContent = 'You have no pistol yet. Build it below, then press Equip.';
+
+        // Stage: the weapon, a socket per slot, a dashed line from each to its spot on the gun.
+        var stage = el('div', 'gs-stage', root);
+        var box = el('div', 'gs-gun', stage);
+        var weapon = el('img', 'gs-weapon', box);
+
+        // A 100 px inventory icon blown up to 300 px is blurry, so the weapon has a pre-upscaled
+        // copy in web/img (gs_<name>.webp). Anything without one falls back to the inventory icon.
+        var gunFile = gun.image || 'WEAPON_PISTOL_MK2.png';
+
+        weapon.onerror = function () { weapon.onerror = null; weapon.src = gunImg(gunFile); };
+        weapon.src = 'img/gs_' + gunFile.replace(/\.png$/i, '') + '.webp';
+        weapon.alt = gun.weapon;
+        weapon.draggable = false;
+
+        var layout = gun.slots.map(function (slot, i) { return GS_LAYOUT[slot.key] || GS_SPARE[i % GS_SPARE.length]; });
+        var svg = document.createElementNS(SVG_NS, 'svg');
+
+        svg.setAttribute('class', 'gs-lines');
+        svg.setAttribute('viewBox', '0 0 100 100');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.setAttribute('aria-hidden', 'true');
+        box.appendChild(svg);
+
+        layout.forEach(function (pt) {
+            var line = document.createElementNS(SVG_NS, 'line');
+
+            line.setAttribute('x1', pt[0]); line.setAttribute('y1', pt[1]);
+            line.setAttribute('x2', pt[2]); line.setAttribute('y2', pt[3]);
+            svg.appendChild(line);
+
+            var dot = document.createElementNS(SVG_NS, 'rect');
+
+            dot.setAttribute('x', pt[0] - 1); dot.setAttribute('y', pt[1] - 1);
+            dot.setAttribute('width', 2); dot.setAttribute('height', 2);
+            svg.appendChild(dot);
+        });
+
+        gun.slots.forEach(function (slot, i) {
+            var pt = layout[i];
+            var chosen = gunDraft[slot.key] ? gunOption(slot, gunDraft[slot.key]) : null;
+            var sock = el('div', 'gs-socket' + (chosen ? ' full' : '') + (chosen && gunSnap === chosen.item ? ' snap' : ''), box);
+
+            sock.dataset.slot = slot.key;
+            sock.style.left = pt[2] + '%';
+            sock.style.top = pt[3] + '%';
+
+            if (chosen) {
+                var fitted = gunVisual(sock, chosen);
+
+                fitted.dataset.item = chosen.item;
+                fitted.dataset.from = 'socket';
+                fitted.title = chosen.label;
+                fitted.addEventListener('click', function () {
+                    if (gunMoved) { gunMoved = false; return; }
+                    gunSet(chosen.item, false);
+                });
+            } else {
+                el('span', 'gs-plus', sock);
+            }
+
+            el('small', null, sock).textContent = slot.label;
+        });
+
+        // Tray: every attachment, fitted ones lit.
+        var tray = el('div', 'gs-tray', root);
+
+        el('p', 'gs-hint', tray).textContent = 'Drag an attachment onto its slot. Drag it off the weapon to remove it.';
+
+        var tiles = el('div', 'gs-tiles', tray);
+
+        gun.slots.forEach(function (slot) {
+            slot.options.forEach(function (opt) {
+                var on = gunDraft[slot.key] === opt.item;
+                var cur = gunDraft[slot.key] ? gunOption(slot, gunDraft[slot.key]) : null;
+                var over = !on && (used - (cur ? cur.cost : 0) + opt.cost > gun.budget);
+                var t = el('button', 'gs-tile' + (on ? ' on' : '') + (over ? ' over' : ''), tiles);
+
+                t.type = 'button';
+                t.dataset.item = opt.item;
+                t.dataset.from = 'tray';
+                t.disabled = locked || gunBusy;
+                if (opt.desc) t.title = opt.desc;
+
+                gunVisual(t, opt);
+                el('b', null, t).textContent = opt.label;
+                el('small', null, t).textContent = slot.label + ' · ' + (opt.cost > 0 ? opt.cost + ' pts' : 'free');
+
+                // A plain click fits or removes. (A drag that just ended swallows its own click.)
+                t.addEventListener('click', function () {
+                    if (gunMoved) { gunMoved = false; return; }
+                    gunSet(opt.item, !on);
+                });
+            });
+        });
+
+        var acts = el('div', 'gs-acts', root);
+        var reset = el('button', 'btn', acts);
+
+        reset.type = 'button';
+        reset.textContent = 'Reset';
+        reset.disabled = !dirty || gunBusy;
+        reset.addEventListener('click', function () {
+            gunDraft = gunPlain(gun.build);
+            gunSnap = null;
+            renderGunsmith();
+        });
+
+        var go = el('button', 'btn primary' + ((!gun.has || dirty) && !locked ? ' on' : ''), acts);
+
+        go.type = 'button';
+        go.textContent = gun.has ? 'Apply build' : 'Equip pistol';
+        go.disabled = (gun.has && !dirty) || locked || gunBusy;
+        go.addEventListener('click', function () {
+            gunBusy = true;
+            renderGunsmith();
+
+            post('hubAction', { action: 'gunsmithSet', args: [JSON.stringify(gunDraft)] }, function (res) {
+                gunBusy = false;
+
+                if (res && res.message) toast(res.message, !res.ok);
+
+                // Re-read from the server so what is drawn is what is really on the gun.
+                loadGunsmith();
+            });
+        });
+
+        // Press on a tile or a fitted attachment: a drag starts once the pointer has moved.
+        gunEl.querySelectorAll('[data-item]').forEach(function (node) {
+            node.addEventListener('mousedown', function (e) {
+                if (e.button !== 0 || gun.locked || gunBusy) return;
+
+                e.preventDefault();
+
+                var hit = gunSlotOf(node.dataset.item);
+                var pic = node.tagName === 'IMG' ? node : node.querySelector('img');
+
+                gunDrag = { item: node.dataset.item, from: node.dataset.from, slot: hit && hit.slot.key,
+                            x: e.clientX, y: e.clientY, src: pic ? pic.src : null, sw: hit && hit.opt.swatch, ghost: null };
+            });
+        });
+    }
+
+    // One set of window listeners for the drag: the view is redrawn on every change, these stay.
+    function gunOver(e) {
+        var hit = document.elementFromPoint(e.clientX, e.clientY);
+
+        return hit && hit.closest ? hit.closest('.gs-socket') : null;
+    }
+
+    function gunBind() {
+        if (gunBound) return;
+        gunBound = true;
+
+        window.addEventListener('mousemove', function (e) {
+            var d = gunDrag;
+
+            if (!d) return;
+
+            if (!d.ghost) {
+                if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;   // still a click
+
+                d.ghost = d.src ? document.createElement('img') : document.createElement('span');
+                d.ghost.className = 'gs-ghost';
+                if (d.src) d.ghost.src = d.src; else d.ghost.style.background = d.sw || '#6b6b6b';
+                document.body.appendChild(d.ghost);
+                document.body.classList.add('gs-dragging');
+
+                gunEl.querySelectorAll('.gs-socket').forEach(function (s) {
+                    s.classList.add(s.dataset.slot === d.slot ? 'hot' : 'cold');
+                });
+            }
+
+            d.ghost.style.transform = 'translate(' + (e.clientX - 40) + 'px,' + (e.clientY - 40) + 'px)';
+
+            var over = gunOver(e);
+
+            gunEl.querySelectorAll('.gs-socket.over').forEach(function (s) { if (s !== over) s.classList.remove('over'); });
+            if (over && over.dataset.slot === d.slot) over.classList.add('over');
+        });
+
+        window.addEventListener('mouseup', function (e) {
+            var d = gunDrag;
+
+            gunDrag = null;
+
+            if (!d) return;
+
+            // No drag happened: this was a plain click, and the click handler on the tile does the work.
+            if (!d.ghost) return;
+
+            gunMoved = true;
+            setTimeout(function () { gunMoved = false; }, 80);   // in case the click never arrives (released elsewhere)
+
+            d.ghost.remove();
+            document.body.classList.remove('gs-dragging');
+            gunEl.querySelectorAll('.gs-socket').forEach(function (s) { s.classList.remove('hot', 'cold', 'over'); });
+
+            var over = gunOver(e);
+
+            if (over && over.dataset.slot === d.slot) gunSet(d.item, true);    // dropped on its own slot: fitted
+            else if (d.from === 'socket') gunSet(d.item, false);               // pulled off the weapon: removed
+        });
+    }
+
+    gunBind();
 
     /* The panel re-reads itself every two seconds, and a view rebuilt from
        innerHTML every two seconds is unusable: the scroll snaps back to the

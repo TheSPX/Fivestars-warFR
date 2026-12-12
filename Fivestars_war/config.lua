@@ -260,6 +260,58 @@ Config.Loadouts = {
 -- The active loadout. Nobody in game can change this.
 Config.Loadout = 'standard'
 
+-- ── Gunsmith (pistol attachments, Call of Duty "Pick 10" style) ───────────
+--
+--  Joining a squad issues the whole loadout EXCEPT the pistol. The player opens
+--  the Gunsmith tab of the panel, builds the pistol (drag attachments onto the
+--  weapon), and presses Equip: only then is the pistol handed over, with the
+--  build fitted. Until then they carry everything else but no gun.
+--
+--  Every attachment costs points; a build may not cost more than `budget`.
+--  One attachment per slot. While no round is running they can come back and
+--  re-equip a different build. Builds live in memory only and start empty on
+--  every join: restarting the resource clears them too.
+--
+--  Everything is decided on the SERVER. The client only sends which item it
+--  wants per slot, and anything not listed below is refused. The pistol is
+--  handed out through ox_inventory (metadata.components), never with a client
+--  native, so WaveShield sees a normal inventory change.
+--
+--  `item` is an ox_inventory component item (data/weapons.lua, Components); only
+--  items that fit the Pistol MK2 are listed. `img` is a file in
+--  ox_inventory/web/images (shown in the menu); `swatch` is a colour used when
+--  there is no picture (camos). Costs are yours to tune.
+Config.Gunsmith = {
+    enabled = true,
+    weapon = 'WEAPON_PISTOL_MK2',
+    budget = 10,
+    chooseFirst = true,       -- the pistol is NOT in the kit: it is issued when the player presses Equip
+    lockDuringRound = true,   -- once equipped, no rebuilding while a round is running
+
+    slots = {
+        { key = 'muzzle', label = 'Muzzle', options = {
+            { item = 'at_suppressor_light', label = 'Suppressor',   cost = 4, img = 'at_suppressor.png',      desc = 'Quieter shots' },
+            { item = 'at_compensator',      label = 'Compensator',  cost = 2, img = 'at_muzzle_slanted.png',  desc = 'Less recoil' },
+        } },
+        { key = 'sight', label = 'Optic', options = {
+            { item = 'at_scope_holo',       label = 'Holo Sight',   cost = 3, img = 'at_scope_holo.png',      desc = 'Clear red-dot sight' },
+        } },
+        { key = 'under', label = 'Rail', options = {
+            { item = 'at_flashlight',       label = 'Flashlight',   cost = 2, img = 'at_flashlight.png',      desc = 'Light up dark rooms' },
+        } },
+        { key = 'mag', label = 'Magazine', options = {
+            { item = 'at_clip_extended_pistol', label = 'Extended Mag', cost = 3, img = 'at_clip_extended.png', desc = 'More rounds before reloading' },
+        } },
+        { key = 'camo', label = 'Camo', options = {
+            { item = 'at_skin_camo',        label = 'Camo',        cost = 0, swatch = '#6f7b4a', desc = 'Cosmetic' },
+            { item = 'at_skin_woodland',    label = 'Woodland',    cost = 0, swatch = '#4f6b3a', desc = 'Cosmetic' },
+            { item = 'at_skin_skull',       label = 'Skull',       cost = 0, swatch = '#d9d4cc', desc = 'Cosmetic' },
+            { item = 'at_skin_leopard',     label = 'Leopard',     cost = 0, swatch = '#c48a3a', desc = 'Cosmetic' },
+            { item = 'at_skin_geometric',   label = 'Geometric',   cost = 0, swatch = '#5a7bd6', desc = 'Cosmetic' },
+        } },
+    },
+}
+
 -- ── When the kit is handed out ────────────────────────────────────────────
 --
 --  true  = joining IS the kit. Store, wipe, hand out the loadout, all in the

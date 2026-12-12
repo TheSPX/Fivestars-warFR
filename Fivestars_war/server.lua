@@ -673,6 +673,7 @@ local function squadView(squad, forCid)
         ready = me and me.ready or false,
         combatLeft = combatLeft(me),   -- seconds still to sit out, 0 = free to go
         kitOnJoin = Config.KitOnJoin and true or false,
+        gunsmith = (Config.Gunsmith and Config.Gunsmith.enabled) and true or false,
         allowStandDown = Config.AllowStandDown and true or false,
         returnDelay = Config.Leave and Config.Leave.returnDelay or 0,
     }
@@ -962,6 +963,188 @@ end
 
 -- ── Handing out the loadout ───────────────────────────────────────────────
 
+-- ── Gunsmith ──────────────────────────────────────────────────────────────
+-- Per-player pistol builds (Config.Gunsmith). A GLOBAL table on purpose: this
+-- file sits at Lua's 200-local limit, so no new top-level locals. Builds are
+-- kept by citizenid and only live until the resource restarts.
+FSGun = { builds = {}, last = {} }
+
+function FSGun.cfg()
+    local c = Config.Gunsmith
+    return (c and c.enabled) and c or nil
+end
+
+function FSGun.option(slot, item)
+    for i = 1, #slot.options do
+        if slot.options[i].item == item then return slot.options[i] end
+    end
+end
+
+---Validate whatever a client sent. Returns { [slotKey] = item }, cost — or nil, reason.
+function FSGun.clean(build)
+    local cfg = FSGun.cfg()
+    if not cfg then return nil, 'The gunsmith is off.' end
+    if type(build) ~= 'table' then return nil, 'Bad build.' end
+
+    local clean, cost = {}, 0
+
+    for i = 1, #cfg.slots do
+        local slot = cfg.slots[i]
+        local pick = build[slot.key]
+
+        if pick ~= nil and pick ~= false and pick ~= '' then
+            if type(pick) ~= 'string' then return nil, 'Bad build.' end
+
+            local opt = FSGun.option(slot, pick)
+            if not opt then return nil, ('%s: that attachment is not available.'):format(slot.label) end
+
+            clean[slot.key] = pick
+            cost = cost + (opt.cost or 0)
+        end
+    end
+
+    if cost > cfg.budget then
+        return nil, ('That build costs %d points, the limit is %d.'):format(cost, cfg.budget)
+    end
+
+    return clean, cost
+end
+
+function FSGun.components(build)
+    local cfg = FSGun.cfg()
+    local list = {}
+    if not cfg or not build then return list end
+
+    for i = 1, #cfg.slots do
+        local pick = build[cfg.slots[i].key]
+        if pick then list[#list + 1] = pick end
+    end
+
+    return list
+end
+
+---Called by giveLoadout for every item: the configured weapon gets the player's build.
+function FSGun.apply(src, name, metadata)
+    local cfg = FSGun.cfg()
+    if not cfg or name ~= cfg.weapon then return metadata end
+
+    local cid = cidOf(src)
+    local comps = FSGun.components(cid and FSGun.builds[cid])
+    if #comps == 0 then return metadata end
+
+    metadata = metadata or {}
+    metadata.components = comps
+
+    return metadata
+end
+
+---The pistol as the loadout defines it (ammo etc.), so an equipped pistol matches the rest of the kit.
+function FSGun.baseMeta()
+    local cfg = FSGun.cfg()
+    local loadout = activeLoadout()
+    local meta = { registered = false }
+
+    for i = 1, #(loadout and loadout.items or {}) do
+        local entry = loadout.items[i]
+
+        if entry.name == cfg.weapon and entry.metadata then
+            meta = json.decode(json.encode(entry.metadata))
+            break
+        end
+    end
+
+    return meta
+end
+
+---Hand the pistol over with `build` fitted. Already carrying one: it is holstered, taken, and
+---replaced in the same slot (same ammo and condition). Not carrying one: it is issued fresh.
+---Returns true, componentsNowOnTheGun — or false, reason.
+function FSGun.give(src, build)
+    local cfg = FSGun.cfg()
+    local inv = exports.ox_inventory
+    local found = inv:Search(src, 'slots', cfg.weapon)
+    local old = found and found[1]
+    local meta = FSGun.baseMeta()
+
+    meta.components = FSGun.components(build)
+
+    if old then
+        local om = old.metadata or {}
+        meta.ammo = om.ammo or meta.ammo
+        meta.durability = om.durability
+
+        -- Put the old pistol away on the client FIRST. Replacing the item while it is still in the
+        -- ped's hand leaves the old attachments on it until it is holstered, which is exactly the
+        -- "I keep getting the old one" symptom.
+        TriggerClientEvent('ox_inventory:disarm', src, true)
+        Wait(250)
+
+        if not inv:RemoveItem(src, cfg.weapon, 1, nil, old.slot) then return false, 'Could not take your old pistol.' end
+
+        if not inv:AddItem(src, cfg.weapon, 1, meta, old.slot) then
+            inv:AddItem(src, cfg.weapon, 1, om, old.slot)   -- put the old one back
+            return false, 'The new pistol did not fit in your inventory.'
+        end
+    elseif not inv:AddItem(src, cfg.weapon, 1, meta) then
+        return false, 'No room in your inventory for the pistol.'
+    end
+
+    -- Read it back: report what is REALLY on the gun, not what was asked for.
+    local now = inv:Search(src, 'slots', cfg.weapon)
+    local fitted = now and now[1] and now[1].metadata and now[1].metadata.components or {}
+    local wanted = meta.components or {}
+
+    -- ox_inventory handed back a pistol without the attachments that were asked for: write them
+    -- straight onto the slot instead of trusting AddItem to have kept them.
+    if #wanted > 0 and #fitted == 0 and now and now[1] then
+        local md = now[1].metadata or {}
+
+        md.components = wanted
+        inv:SetMetadata(src, now[1].slot, md)
+
+        now = inv:Search(src, 'slots', cfg.weapon)
+        fitted = now and now[1] and now[1].metadata and now[1].metadata.components or {}
+
+        print(('[%s] ^3gunsmith: AddItem dropped the components, forced them with SetMetadata -> %d fitted^0'):format(RESOURCE, #fitted))
+    end
+
+    print(('[%s] gunsmith: %s pistol for %s, components: %s'):format(RESOURCE, old and 'rebuilt' or 'issued', tostring(src), #fitted > 0 and table.concat(fitted, ', ') or 'none'))
+
+    return true, fitted
+end
+
+---Is the pistol being held back until the player has built it?
+function FSGun.skip(src, name)
+    local cfg = FSGun.cfg()
+    if not cfg or not cfg.chooseFirst or name ~= cfg.weapon then return false end
+
+    local cid = cidOf(src)
+
+    return not (cid and FSGun.builds[cid])
+end
+
+AddEventHandler('playerDropped', function() FSGun.last[source] = nil end)
+
+-- A typo in the config must show up at boot, not as an attachment that never appears.
+CreateThread(function()
+    Wait(6000)
+    local cfg = FSGun.cfg()
+    if not cfg then return end
+
+    if not exports.ox_inventory:Items(cfg.weapon) then
+        print(('[%s] ^1Config.Gunsmith.weapon "%s" is not an ox_inventory item^0'):format(RESOURCE, cfg.weapon))
+    end
+
+    for i = 1, #cfg.slots do
+        for j = 1, #cfg.slots[i].options do
+            local item = cfg.slots[i].options[j].item
+            if not exports.ox_inventory:Items(item) then
+                print(('[%s] ^1Config.Gunsmith: "%s" is not an ox_inventory item^0'):format(RESOURCE, item))
+            end
+        end
+    end
+end)
+
 local function giveLoadout(src)
     local loadout = activeLoadout()
     if not loadout then return false end
@@ -970,16 +1153,30 @@ local function giveLoadout(src)
     if Config.EventSlots then exports.ox_inventory:SetSlotCount(src, Config.EventSlots) end
 
     local given, missed = 0, {}
+    local skippedGun = false
 
     for i = 1, #(loadout.items or {}) do
         local entry = loadout.items[i]
+
+        if FSGun.skip(src, entry.name) then
+            skippedGun = true
+            goto continue
+        end
+
         local metadata = entry.metadata and json.decode(json.encode(entry.metadata)) or nil
+        metadata = FSGun.apply(src, entry.name, metadata)
 
         if exports.ox_inventory:AddItem(src, entry.name, entry.count, metadata) then
             given = given + 1
         else
             missed[#missed + 1] = ('%dx %s'):format(entry.count, entry.name)
         end
+
+        ::continue::
+    end
+
+    if skippedGun then
+        notify(src, 'inform', 'Your pistol is not issued yet: open the event panel, pick the Gunsmith tab, build it and press Equip.', 'Event')
     end
 
     if loadout.health or loadout.armour then
@@ -2128,6 +2325,8 @@ local function kitMember(squad, cid)
         exports.ox_inventory:ClearInventory(src, keep)
     end
 
+    if FSGun.cfg() and FSGun.cfg().chooseFirst then FSGun.builds[cid] = nil end   -- a fresh kit chooses its pistol again
+
     giveLoadout(src)
 
     member.ready = true
@@ -2876,6 +3075,108 @@ lib.callback.register('lofi_event:resupply', function(source, targetCid)
     log('resupply', squad.name, cid, squad.members[cid].name, ('%d member(s)'):format(#targets))
 
     return { ok = true, message = ('Resupplied %d member(s).'):format(#targets) }
+end)
+
+-- ── Gunsmith callbacks (panel tab) ────────────────────────────────────────
+
+---(Defined here, after `Round` exists, so it does not read a nil global.) Once they have equipped, a round freezes the build.
+function FSGun.locked(cid)
+    local cfg = FSGun.cfg()
+
+    return cfg and cfg.lockDuringRound and Round.active and FSGun.builds[cid] ~= nil
+end
+
+lib.callback.register('lofi_event:gunsmith', function(source)
+    local cfg = FSGun.cfg()
+    if not cfg then return { ok = false, message = 'The gunsmith is off.' } end
+
+    local cid = cidOf(source)
+    if not cid or not squadOf(cid) then return { ok = false, message = 'Join a squad first.' } end
+
+    local slots = {}
+
+    for i = 1, #cfg.slots do
+        local options = {}
+
+        for j = 1, #cfg.slots[i].options do
+            local o = cfg.slots[i].options[j]
+            options[j] = { item = o.item, label = o.label, cost = o.cost or 0, desc = o.desc, img = o.img, swatch = o.swatch }
+        end
+
+        slots[i] = { key = cfg.slots[i].key, label = cfg.slots[i].label, options = options }
+    end
+
+    local weapon = exports.ox_inventory:Items(cfg.weapon)
+    local held = exports.ox_inventory:Search(source, 'count', cfg.weapon)
+
+    return {
+        ok = true,
+        weapon = weapon and weapon.label or cfg.weapon,
+        image = cfg.weapon .. '.png',
+        budget = cfg.budget,
+        slots = slots,
+        build = FSGun.builds[cid] or {},
+        has = (held or 0) > 0,
+        locked = FSGun.locked(cid) and 'Your build is locked while a round is running.' or false,
+    }
+end)
+
+lib.callback.register('lofi_event:gunsmithSet', function(source, build)
+    local cfg = FSGun.cfg()
+    if not cfg then return { ok = false, message = 'The gunsmith is off.' } end
+
+    local cid = cidOf(source)
+    local squad = cid and squadOf(cid)
+    if not squad then return { ok = false, message = 'Join a squad first.' } end
+
+    local now = GetGameTimer()
+    if FSGun.last[source] and now - FSGun.last[source] < 1500 then return { ok = false, message = 'Slow down.' } end
+    FSGun.last[source] = now
+
+    if FSGun.locked(cid) then return { ok = false, message = 'Your build is locked while a round is running.' } end
+
+    -- The panel sends the build as a JSON string (a nested table did not survive the trip from the
+    -- page: the server kept receiving an empty one).
+    if type(build) == 'string' then
+        local ok, decoded = pcall(json.decode, build)
+        build = ok and decoded or {}
+    end
+
+    print(('[%s] gunsmith: %s sent %s'):format(RESOURCE, tostring(source), json.encode(build)))
+
+    local clean, cost = FSGun.clean(build)
+    if not clean then return { ok = false, message = cost } end
+
+    local member = squad.members[cid]
+
+    -- Kitted: the pistol is issued (or rebuilt) right now. Not kitted yet: the build is kept
+    -- and used when the loadout is handed out.
+    if member and member.ready then
+        local blocked = stateBlocked(source)
+        if blocked then return { ok = false, message = blocked } end
+
+        local ok, result = FSGun.give(source, clean)
+        if not ok then return { ok = false, message = result } end
+
+        local names = {}
+
+        for _, comp in ipairs(result) do
+            local item = exports.ox_inventory:Items(comp)
+            names[#names + 1] = item and item.label or comp
+        end
+
+        FSGun.builds[cid] = clean
+
+        if #names == 0 then
+            return { ok = true, message = 'Pistol equipped, but with NO attachments (the build is empty or the server dropped them).' }
+        end
+
+        return { ok = true, message = ('Pistol equipped (%d / %d points): %s.'):format(cost, cfg.budget, table.concat(names, ', ')) }
+    end
+
+    FSGun.builds[cid] = clean
+
+    return { ok = true, message = ('Build saved: %d / %d points.'):format(cost, cfg.budget) }
 end)
 
 -- ── Admin callbacks ───────────────────────────────────────────────────────

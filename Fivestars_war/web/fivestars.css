@@ -360,3 +360,55 @@
 .rhud i { width: 1px; height: 14px; background: var(--fs-line); }
 .rhud em { display: none; font-style: normal; font-size: 10px; color: var(--fs-crimson); border-left: 1px solid var(--fs-line); padding-left: 10px; }
 body.rhud-on .zone { top: calc(2.5% + 44px); }   /* the zone pill sits under the round bar */
+
+/* ── Gunsmith (Pick-10 pistol builder) ─────────────────────────────────────
+   Concept: the weapon in the middle, a socket per slot on a dashed leader line,
+   the attachments in a tray underneath. Drawn with the FiveStars tokens. */
+#viewGunsmith { padding: 0; }
+.gs { display: flex; flex-direction: column; background: radial-gradient(520px 320px at 50% 44%, rgba(201,87,122,.09), transparent 70%); }
+.gs-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 2px 14px; border-bottom: 1px solid var(--fs-line); }
+.gs-name small { display: block; font: 400 11px var(--fs-mono); letter-spacing: .26em; text-transform: uppercase; color: var(--fs-crimson); }
+.gs-name b { display: block; margin-top: 3px; font: 600 28px/1 var(--fs-display); letter-spacing: .05em; text-transform: uppercase; color: var(--fs-ink); }
+.gs-meter { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border: 1px solid var(--fs-line); border-radius: 10px; background: rgba(0,0,0,.25); }
+.gs-pick { font: 400 11px var(--fs-mono); letter-spacing: .2em; color: var(--fs-muted); }
+.gs-pips { display: flex; gap: 4px; }
+.gs-pips i { width: 12px; height: 8px; border-radius: 2px; background: rgba(255,255,255,.1); transition: background-color .18s var(--fs-ease); }
+.gs-pips i.on { background: var(--fs-crimson); }
+.gs-meter b { min-width: 48px; text-align: right; font: 600 18px var(--fs-display); color: var(--fs-ink); }
+.gs-note { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; font-size: 12px; letter-spacing: .04em; color: var(--fs-soft); background: rgba(255,255,255,.04); border: 1px solid var(--fs-line); }
+.gs-note.warn { color: var(--fs-gold); background: rgba(217,195,140,.08); border-color: rgba(217,195,140,.25); }
+.gs-stage { display: grid; place-items: center; padding: 74px 120px 104px; }
+.gs-gun { position: relative; width: min(300px, 44vw); aspect-ratio: 1; }
+.gs-weapon { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 22px 26px rgba(0,0,0,.7)); user-select: none; }
+.gs-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.gs-lines line { stroke: rgba(201,87,122,.6); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 3 3; }
+.gs-lines rect { fill: var(--fs-crimson); }
+.gs-socket { position: absolute; width: 84px; height: 84px; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: 10px; background: rgba(14,12,16,.9); border: 1px dashed var(--fs-faint); transition: border-color .15s, background .15s, opacity .15s, transform .15s; }
+.gs-socket small { position: absolute; top: 100%; left: -10px; right: -10px; margin-top: 5px; text-align: center; font: 400 10px var(--fs-mono); letter-spacing: .2em; text-transform: uppercase; color: var(--fs-muted); }
+.gs-socket img, .gs-socket .gs-sw { width: 76%; height: 76%; object-fit: contain; cursor: grab; touch-action: none; user-select: none; }
+.gs-plus { width: 18px; height: 18px; background: linear-gradient(var(--fs-faint), var(--fs-faint)) center / 2px 100% no-repeat, linear-gradient(var(--fs-faint), var(--fs-faint)) center / 100% 2px no-repeat; }
+.gs-socket.full { border-style: solid; border-color: rgba(201,87,122,.7); }
+.gs-socket.full small { color: var(--fs-crimson); }
+.gs-socket.hot { border-style: solid; border-color: var(--fs-crimson); background: rgba(201,87,122,.1); }
+.gs-socket.hot .gs-plus { background: linear-gradient(var(--fs-crimson), var(--fs-crimson)) center / 2px 100% no-repeat, linear-gradient(var(--fs-crimson), var(--fs-crimson)) center / 100% 2px no-repeat; }
+.gs-socket.cold { opacity: .3; }
+.gs-socket.over { transform: translate(-50%, -50%) scale(1.12); background: rgba(201,87,122,.22); }
+.gs-socket.snap { animation: gssnap .4s var(--fs-ease); }
+@keyframes gssnap { 0% { transform: translate(-50%, -50%) scale(1.25); background: rgba(201,87,122,.38); } 100% { transform: translate(-50%, -50%) scale(1); } }
+.gs-sw { display: block; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); }
+.gs-tray { padding: 12px 0 4px; border-top: 1px solid var(--fs-line); }
+.gs-hint { margin: 0 0 10px; font: 400 11px var(--fs-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--fs-muted); }
+.gs-tiles { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }
+.gs-tile { flex: none; width: 128px; display: grid; justify-items: center; gap: 4px; padding: 10px 8px; border: 1px solid var(--fs-line); border-radius: 10px; background: rgba(255,255,255,.04); color: var(--fs-ink); font: inherit; cursor: grab; touch-action: none; transition: border-color .15s, background .15s; }
+.gs-tile img, .gs-tile .gs-sw { width: 52px; height: 52px; object-fit: contain; pointer-events: none; }
+.gs-tile b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px var(--fs-display); letter-spacing: .06em; text-transform: uppercase; }
+.gs-tile small { font: 400 10px var(--fs-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--fs-muted); }
+.gs-tile:hover:not(:disabled) { border-color: var(--fs-muted); background: rgba(255,255,255,.08); }
+.gs-tile.on { border-color: var(--fs-crimson); background: rgba(201,87,122,.14); }
+.gs-tile.on small { color: var(--fs-crimson); }
+.gs-tile.over { opacity: .38; }
+.gs-tile:disabled { cursor: default; }
+.gs-acts { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 0 2px; }
+.gs-ghost { position: fixed; left: 0; top: 0; width: 80px; height: 80px; object-fit: contain; border-radius: 10px; pointer-events: none; z-index: 300; filter: drop-shadow(0 8px 14px rgba(0,0,0,.7)); }
+body.gs-dragging, body.gs-dragging * { cursor: grabbing !important; }
+@media (prefers-reduced-motion: reduce) { .gs-socket, .gs-socket.snap { transition: none; animation: none; } }

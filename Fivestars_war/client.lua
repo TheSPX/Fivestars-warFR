@@ -1904,6 +1904,8 @@ local HUB_ACTIONS = {
     recapture = 0,
     invite = 1,
     resupply = 1,
+    gunsmith = 0,
+    gunsmithSet = 1,
 
     -- Admin. Listed here only so the panel can reach them; every one of these
     -- checks isAdmin on the server before it does anything, so a client that
@@ -2677,6 +2679,8 @@ RegisterNUICallback('hubAction', function(data, cb)
 
     local args = type(data.args) == 'table' and data.args or {}
     local result
+
+    if action == 'gunsmithSet' then print(('[Fivestars_war] gunsmithSet from the panel: %s'):format(json.encode(args))) end
 
     if arity == 0 then
         result = lib.callback.await('lofi_event:' .. action, false)
