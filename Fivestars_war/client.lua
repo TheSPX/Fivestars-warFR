@@ -1921,6 +1921,9 @@ local HUB_ACTIONS = {
     ['admin:freeze'] = 2,
     ['admin:eliminate'] = 1,
     ['admin:zoneSet'] = 1,
+    ['admin:dropMap'] = 1,
+    ['admin:dropCall'] = 1,
+    ['admin:dropClear'] = 0,
     ['admin:zoneStart'] = 0,
     ['admin:zoneStop'] = 0,
     ['admin:zoneNext'] = 0,
@@ -2837,6 +2840,252 @@ CreateThread(function()
             Wait(drew and 0 or 150)
         else
             Wait(500)
+        end
+    end
+end)
+
+-- ================================================================ SUPPLY DROPS
+-- The server decides everything (where, what, who may open it). This only DRAWS it: a blip for the event, and
+-- a local (non-networked) crate + parachute that falls and lands, created only while the player is near it.
+FSDropC = { cur = nil }
+
+local function dropBlips(c, on)
+    if not on then
+        if c.blipR and DoesBlipExist(c.blipR) then RemoveBlip(c.blipR) end
+        if c.blipP and DoesBlipExist(c.blipP) then RemoveBlip(c.blipP) end
+        c.blipR, c.blipP = nil, nil
+        return
+    end
+
+    -- the area circle is only for a drop that is still worth running to; a looted one is just its grey case
+    if not c.looted then
+        c.blipR = AddBlipForRadius(c.x, c.y, c.z or 0.0, c.radius or 70.0)
+        SetBlipColour(c.blipR, 5)
+        SetBlipAlpha(c.blipR, 120)
+    end
+
+    c.blipP = AddBlipForCoord(c.x, c.y, c.z or 0.0)
+    SetBlipSprite(c.blipP, 568)
+    SetBlipColour(c.blipP, c.looted and 40 or 5)
+    SetBlipScale(c.blipP, 0.9)
+    SetBlipAsShortRange(c.blipP, false)
+    BeginTextCommandSetBlipName('STRING')
+    AddTextComponentSubstringPlayerName('Supply drop')
+    EndTextCommandSetBlipName(c.blipP)
+end
+
+local function dropProps(c)
+    if c.chuteObj and DoesEntityExist(c.chuteObj) then DeleteEntity(c.chuteObj) end
+    if c.crate and DoesEntityExist(c.crate) then DeleteEntity(c.crate) end
+    if c.flare then StopParticleFxLooped(c.flare, false) end
+    if c.point then c.point:remove() end
+    if c.textUi then lib.hideTextUI() end
+
+    c.crate, c.chuteObj, c.flare, c.point, c.textUi, c.landed = nil, nil, nil, nil, nil, nil
+end
+
+local function dropClean(c)
+    if not c then return end
+
+    dropBlips(c, false)
+    dropProps(c)
+end
+
+local function dropLoad(model)
+    local hash = type(model) == 'number' and model or joaat(model)
+
+    if not IsModelInCdimage(hash) then return nil end
+
+    RequestModel(hash)
+
+    local t = GetGameTimer() + 4000
+
+    while not HasModelLoaded(hash) and GetGameTimer() < t do Wait(25) end
+
+    return HasModelLoaded(hash) and hash or nil
+end
+
+local function dropGround(c)
+    RequestCollisionAtCoord(c.x, c.y, (c.z or 0.0))
+
+    local found, gz = GetGroundZFor_3dCoord(c.x, c.y, (c.z or 0.0) + 300.0, false)
+
+    return found and gz or ((c.z or 0.0) - 1.0)
+end
+
+local function dropLanded(c)
+    if c.landed then return end
+
+    c.landed = true
+
+    if c.chuteObj and DoesEntityExist(c.chuteObj) then DeleteEntity(c.chuteObj) end
+    c.chuteObj = nil
+
+    if c.crate and DoesEntityExist(c.crate) then
+        SetEntityCoordsNoOffset(c.crate, c.x, c.y, c.gz, false, false, false)
+        PlaceObjectOnGroundProperly(c.crate)
+        FreezeEntityPosition(c.crate, true)
+    end
+
+    -- a flare so it can be seen from a distance
+    RequestNamedPtfxAsset('core')
+
+    local t = GetGameTimer() + 1500
+
+    while not HasNamedPtfxAssetLoaded('core') and GetGameTimer() < t do Wait(25) end
+
+    if not c.looted and HasNamedPtfxAssetLoaded('core') then
+        UseParticleFxAsset('core')
+        c.flare = StartParticleFxLoopedAtCoord('exp_grd_flare', c.x, c.y, c.gz + 0.3, 0.0, 0.0, 0.0, 1.6, false, false, false, false)
+    end
+
+    c.point = lib.points.new({
+        coords = vec3(c.x, c.y, c.gz),
+        distance = c.openRadius or 3.0,
+        onEnter = function()
+            lib.showTextUI('[E]  Open the supply drop')
+            c.textUi = true
+        end,
+        onExit = function()
+            lib.hideTextUI()
+            c.textUi = nil
+        end,
+        nearby = function()
+            if IsControlJustReleased(0, 38) and not c.opening then
+                c.opening = true
+
+                local res = lib.callback.await('lofi_event:dropOpen', false)
+
+                if res and not res.ok and res.message then notify('error', res.message, 'Supply drop') end
+
+                SetTimeout(800, function() c.opening = false end)
+            end
+        end,
+    })
+end
+
+RegisterNetEvent('lofi_event:drop', function(v)
+    if type(v) ~= 'table' then return end
+
+    dropClean(FSDropC.cur)
+
+    local now = GetGameTimer()
+
+    FSDropC.cur = {
+        id = v.id, x = v.x + 0.0, y = v.y + 0.0, z = (v.z or 0.0) + 0.0,
+        landAt = now + (v.fallLeft or 0), fallMs = v.fallMs or 25000, height = v.height or 220.0,
+        radius = v.radius, openRadius = v.openRadius, crateModel = v.crate, chuteModel = v.chute,
+        looted = v.looted and true or false,
+    }
+
+    dropBlips(FSDropC.cur, true)
+
+    if (v.fallLeft or 0) > 0 then
+        notify('inform', ('A supply drop is coming down. It lands in %d s, marked on your map.'):format(math.ceil(v.fallLeft / 1000)), 'Supply drop')
+    else
+        notify('inform', 'A supply drop is waiting, marked on your map.', 'Supply drop')
+    end
+end)
+
+RegisterNetEvent('lofi_event:dropLooted', function(id)
+    local c = FSDropC.cur
+
+    if not c or c.id ~= id or c.looted then return end
+
+    c.looted = true
+
+    -- no more area circle, the case icon goes grey, the flare burns out
+    if c.blipR and DoesBlipExist(c.blipR) then RemoveBlip(c.blipR) end
+    c.blipR = nil
+
+    if c.blipP and DoesBlipExist(c.blipP) then SetBlipColour(c.blipP, 40) end
+
+    if c.flare then
+        StopParticleFxLooped(c.flare, false)
+        c.flare = nil
+    end
+
+    notify('inform', 'The supply drop has been looted.', 'Supply drop')
+end)
+
+RegisterNetEvent('lofi_event:dropEnd', function(id)
+    local c = FSDropC.cur
+
+    if not c or c.id ~= id then return end
+
+    dropClean(c)
+    FSDropC.cur = nil
+
+    notify('inform', 'The supply drop is gone.', 'Supply drop')
+end)
+
+AddEventHandler('onResourceStop', function(res)
+    if res == GetCurrentResourceName() then dropClean(FSDropC.cur) end
+end)
+
+-- One cheap loop: idle (1 s) with no drop; with one, it only creates the crate when the player is within 450 m
+-- and only runs per frame while that crate is actually falling.
+CreateThread(function()
+    while true do
+        local c = FSDropC.cur
+
+        if not c then
+            Wait(1000)
+        else
+            local pos = GetEntityCoords(PlayerPedId())
+            local dist = #(vec2(pos.x, pos.y) - vec2(c.x, c.y))
+            local now = GetGameTimer()
+
+            if dist < 450.0 and not c.crate and not c.spawning then
+                c.spawning = true
+
+                local crateHash = dropLoad(c.crateModel or 'prop_drop_armscrate_01')
+
+                if crateHash then
+                    c.gz = dropGround(c)
+
+                    local falling = now < c.landAt
+                    local startZ = c.gz + c.height
+                    local t = falling and math.max(0.0, math.min(1.0, 1.0 - ((c.landAt - now) / c.fallMs))) or 1.0
+                    local z = startZ - (startZ - c.gz) * t
+
+                    c.crate = CreateObjectNoOffset(crateHash, c.x, c.y, z, false, false, false)
+                    SetEntityAsMissionEntity(c.crate, true, true)
+                    SetModelAsNoLongerNeeded(crateHash)
+                    c.startZ = startZ
+
+                    if falling then
+                        local chuteHash = dropLoad(c.chuteModel or 'p_cargo_chute_s')
+
+                        if chuteHash then
+                            c.chuteObj = CreateObjectNoOffset(chuteHash, c.x, c.y, z, false, false, false)
+                            AttachEntityToEntity(c.chuteObj, c.crate, 0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, false, false, false, false, 2, true)
+                            SetModelAsNoLongerNeeded(chuteHash)
+                        end
+                    else
+                        dropLanded(c)
+                    end
+                end
+
+                c.spawning = false
+            end
+
+            if c.crate and not c.landed then
+                if now >= c.landAt then
+                    dropLanded(c)
+                else
+                    local t = 1.0 - ((c.landAt - now) / c.fallMs)
+
+                    SetEntityCoordsNoOffset(c.crate, c.x, c.y, c.startZ - (c.startZ - c.gz) * t, false, false, false)
+                    Wait(0)
+                end
+            elseif dist > 700.0 and c.crate then
+                -- walked far away: the local props go, and come back when they do
+                dropProps(c)
+                Wait(500)
+            else
+                Wait(c.crate and 500 or 750)
+            end
         end
     end
 end)

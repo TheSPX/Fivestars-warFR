@@ -1250,6 +1250,21 @@ end
 --  more than a millisecond slows every inventory action on the server.
 
 local function lockdownAllows(payload)
+    -- The supply drop is meant to be looted by kitted players: taking items OUT of the live drop crate is
+    -- allowed. Nothing goes the other way (a player cannot stash loadout gear in it).
+    local drop = FSDrop and FSDrop.cur
+    if drop and payload.fromType == 'stash' and payload.fromInventory == drop.id and payload.toType == 'player' then
+        if not drop.checking then
+            drop.checking = true
+            SetTimeout(500, function()
+                drop.checking = nil
+                FSDrop.check()
+            end)
+        end
+
+        return true
+    end
+
     local from = payload.fromType == 'player' and Kitted[payload.fromInventory] or nil
     local to = payload.toType == 'player' and Kitted[payload.toInventory] or nil
 
@@ -2131,6 +2146,66 @@ end
 
 ---The victim's client reporting its own death. `payload.killer` is a server id
 ---or nil, `payload.cause` the weapon hash the game gave them.
+-- ── Who really killed them ────────────────────────────────────────────────
+-- The victim's client used to be trusted for the killer's id, so a cheater (or two friends) could credit
+-- kills to anybody or frame a rival. The server now asks the game itself who the source of death was.
+-- Result: playerSrc|nil, certain. `certain` = the server could tell for itself.
+FSKill = {}
+
+function FSKill.cfg()
+    local c = Config.KillFeed or {}
+
+    return c.verifyKiller ~= false, tonumber(c.claimRange) or 150.0
+end
+
+function FSKill.resolve(victimSrc, claimedSrc)
+    local verify, range = FSKill.cfg()
+
+    if not verify then return claimedSrc, false end
+
+    local ok, killer, certain = pcall(function()
+        local vped = GetPlayerPed(victimSrc)
+
+        if not vped or vped == 0 then return nil, false end
+
+        local sod = GetPedSourceOfDeath(vped)
+
+        if sod and sod ~= 0 then
+            -- killed by a vehicle: the driver did it
+            if GetEntityType(sod) == 2 then
+                local driver = GetPedInVehicleSeat(sod, -1)
+                if driver and driver ~= 0 then sod = driver end
+            end
+
+            if GetEntityType(sod) == 1 then
+                for _, id in ipairs(GetPlayers()) do
+                    local n = tonumber(id)
+
+                    if n and GetPlayerPed(n) == sod then return n, true end
+                end
+            end
+
+            -- an NPC, an object, the world: nobody gets the kill
+            return nil, true
+        end
+
+        -- The game does not say. Accept the client's claim only for a real player who is actually near the victim.
+        if claimedSrc and claimedSrc > 0 and claimedSrc ~= victimSrc then
+            local kped = GetPlayerPed(claimedSrc)
+
+            if kped and kped ~= 0 and #(GetEntityCoords(kped) - GetEntityCoords(vped)) <= range then
+                return claimedSrc, false
+            end
+        end
+
+        return nil, false
+    end)
+
+    if not ok then return claimedSrc, false end    -- a native missing on this build: keep the old behaviour
+
+    return killer, certain
+end
+
 RegisterNetEvent('lofi_event:death', function(payload)
     local src = source
 
@@ -2202,6 +2277,31 @@ RegisterNetEvent('lofi_event:death', function(payload)
         member.deathPending = nil
 
         if member.lastDeath and (os.time() - member.lastDeath) < DEATH_COOLDOWN then return end
+
+        -- Replace what the client claimed with what the server can see.
+        do
+            local realSrc, certain = FSKill.resolve(src, killerSrc)
+
+            if realSrc ~= killerSrc then
+                debug('kill feed: %s claimed %s as the killer, the server says %s%s', member.name, tostring(killerSrc), tostring(realSrc),
+                    certain and '' or ' (not certain)')
+            end
+
+            killerSrc = realSrc
+            killerCid, killerName, killerSquad = nil, nil, nil
+
+            if killerSrc and killerSrc > 0 and killerSrc ~= src then
+                killerCid = cidOf(killerSrc)
+
+                if killerCid then
+                    local KillerPlayer = getPlayer(killerSrc)
+                    killerName = KillerPlayer and nameOf(KillerPlayer) or nil
+                    killerSquad = squadOf(killerCid)
+                end
+            end
+
+            suicide = killerSrc ~= nil and killerSrc == src
+        end
 
         member.lastDeath = os.time()
         member.deaths = (member.deaths or 0) + 1
@@ -3077,6 +3177,309 @@ lib.callback.register('lofi_event:resupply', function(source, targetCid)
     return { ok = true, message = ('Resupplied %d member(s).'):format(#targets) }
 end)
 
+-- ── Supply drops (Config.Drops) ───────────────────────────────────────────
+-- A GLOBAL table on purpose: this file sits at Lua's 200-local limit. One drop at a time.
+FSDrop = { cur = nil, last = {}, catalog = nil }
+
+function FSDrop.cfg()
+    local c = Config.Drops
+    return (c and c.enabled) and c or nil
+end
+
+---Everybody who is in a squad right now (the whole event).
+function FSDrop.audience()
+    local out, seen = {}, {}
+
+    for _, squad in pairs(Squads) do
+        for _, member in pairs(squad.members) do
+            if member.src and not seen[member.src] then
+                seen[member.src] = true
+                out[#out + 1] = member.src
+            end
+        end
+    end
+
+    return out
+end
+
+function FSDrop.isMember(src)
+    for _, squad in pairs(Squads) do
+        for _, member in pairs(squad.members) do
+            if member.src == src then return true end
+        end
+    end
+
+    return false
+end
+
+---What the clients get. Times are REMAINING milliseconds, so somebody who gets it late still lands in sync.
+function FSDrop.view()
+    local cur = FSDrop.cur
+    if not cur then return nil end
+
+    local cfg = FSDrop.cfg()
+    local now = GetGameTimer()
+
+    return {
+        id = cur.pub, x = cur.x, y = cur.y, z = cur.z,    -- the PUBLIC token; the stash id never leaves the server
+        fallLeft = math.max(0, cur.landAt - now),
+        fallMs = cfg.fallSeconds * 1000,
+        lifeLeft = math.max(0, cur.endAt - now),
+        height = cfg.height,
+        radius = cfg.blipRadius,
+        crate = cfg.crateModel, chute = cfg.chuteModel,
+        openRadius = cfg.openRadius,
+        items = #cur.items,
+        looted = cur.looted and true or false,
+    }
+end
+
+function FSDrop.cleanItems(list)
+    local cfg = FSDrop.cfg()
+
+    if type(list) ~= 'table' or #list == 0 then return nil, 'Add at least one item.' end
+    if #list > cfg.maxItems then return nil, ('At most %d item rows per drop.'):format(cfg.maxItems) end
+
+    local out = {}
+
+    for i = 1, #list do
+        local row = list[i]
+        if type(row) ~= 'table' then return nil, 'Bad item list.' end
+
+        local name = type(row.name) == 'string' and row.name:match('^%s*([%w_%-]+)%s*$') or nil
+        local count = math.floor(tonumber(row.count) or 0)
+
+        if not name then return nil, ('Row %d: type an item name.'):format(i) end
+
+        local item = exports.ox_inventory:Items(name)
+        if not item then return nil, ('"%s" is not an item on this server.'):format(name) end
+
+        if count < 1 or count > cfg.maxCount then
+            return nil, ('%s: the amount must be 1 to %d.'):format(item.label or item.name, cfg.maxCount)
+        end
+
+        out[#out + 1] = { name = item.name, count = count, label = item.label or item.name }
+    end
+
+    return out
+end
+
+function FSDrop.finish(why)
+    local cur = FSDrop.cur
+    if not cur then return end
+
+    FSDrop.cur = nil
+
+    pcall(function() exports.ox_inventory:ClearInventory(cur.id) end)
+
+    for _, src in ipairs(FSDrop.audience()) do TriggerClientEvent('lofi_event:dropEnd', src, cur.pub, why) end
+    if cur.by and GetPlayerPing(cur.by) > 0 then TriggerClientEvent('lofi_event:dropEnd', cur.by, cur.pub, why) end
+
+    print(('[%s] drop %s ended (%s)'):format(RESOURCE, cur.id, why or 'done'))
+end
+
+---Called a moment after something left the crate: if it is empty now, it has been looted. The blip turns grey
+---for everybody and the zone circle goes; the crate itself stays until its time is up.
+function FSDrop.check()
+    local cur = FSDrop.cur
+    if not cur or cur.looted then return end
+
+    local items = exports.ox_inventory:GetInventoryItems(cur.id)
+
+    if items and next(items) then return end
+
+    cur.looted = true
+
+    for _, src in ipairs(FSDrop.audience()) do TriggerClientEvent('lofi_event:dropLooted', src, cur.pub) end
+    if cur.by and GetPlayerPing(cur.by) > 0 then TriggerClientEvent('lofi_event:dropLooted', cur.by, cur.pub) end
+
+    print(('[%s] drop %s looted'):format(RESOURCE, cur.id))
+end
+
+function FSDrop.catalogNames()
+    if FSDrop.catalog then return FSDrop.catalog end
+
+    local names = {}
+
+    for name, item in pairs(exports.ox_inventory:Items() or {}) do
+        if type(name) == 'string' and type(item) == 'table' and not item.component and not item.tint then
+            names[#names + 1] = name
+        end
+    end
+
+    table.sort(names)
+    FSDrop.catalog = names
+
+    return names
+end
+
+lib.callback.register('lofi_event:admin:dropMap', function(source, withCatalog)
+    if not isAdmin(source) then return { ok = false, message = 'Not allowed.' } end
+    if not FSDrop.cfg() then return { ok = false, message = 'Supply drops are switched off in the config.' } end
+
+    local players = {}
+
+    for _, squad in pairs(Squads) do
+        local hex = (Config.Colors[squad.color] or Config.Colors[1]).hex
+
+        for _, member in pairs(squad.members) do
+            if member.src then
+                local ped = GetPlayerPed(member.src)
+
+                if ped and ped ~= 0 then
+                    local p = GetEntityCoords(ped)
+                    players[#players + 1] = { x = p.x, y = p.y, c = hex, n = member.name, d = member.eliminated and true or false }
+                end
+            end
+        end
+    end
+
+    local me
+    local ped = GetPlayerPed(source)
+
+    if ped and ped ~= 0 then
+        local p = GetEntityCoords(ped)
+        me = { x = p.x, y = p.y }
+    end
+
+    return {
+        ok = true,
+        zone = { placed = Zone.placed, x = Zone.x, y = Zone.y, z = Zone.z, radius = Zone.radius },
+        me = me,
+        players = players,
+        drop = FSDrop.view(),
+        items = withCatalog and FSDrop.catalogNames() or nil,
+        limits = { maxItems = FSDrop.cfg().maxItems, maxCount = FSDrop.cfg().maxCount },
+    }
+end)
+
+lib.callback.register('lofi_event:admin:dropCall', function(source, payload)
+    if not isAdmin(source) then return { ok = false, message = 'Not allowed.' } end
+
+    local cfg = FSDrop.cfg()
+    if not cfg then return { ok = false, message = 'Supply drops are switched off in the config.' } end
+    if FSDrop.cur then return { ok = false, message = 'A drop is already out there. Cancel it first.' } end
+    if not Zone.placed then return { ok = false, message = 'Place the zone first: the drop has to land inside it.' } end
+
+    -- The panel sends a JSON string (nested tables do not survive the trip from the page reliably).
+    if type(payload) == 'string' then
+        local ok, decoded = pcall(json.decode, payload)
+        payload = ok and decoded or nil
+    end
+
+    if type(payload) ~= 'table' then return { ok = false, message = 'Bad request.' } end
+
+    local x, y = tonumber(payload.x), tonumber(payload.y)
+    if not x or not y or x ~= x or y ~= y or math.abs(x) > 20000 or math.abs(y) > 20000 then
+        return { ok = false, message = 'Click a spot on the map first.' }
+    end
+
+    if #(vector2(x, y) - vector2(Zone.x, Zone.y)) > Zone.radius * 1.05 then
+        return { ok = false, message = 'That spot is outside the zone.' }
+    end
+
+    local items, err = FSDrop.cleanItems(payload.items)
+    if not items then return { ok = false, message = err } end
+
+    -- The stash id is secret and the stash is registered for a group nobody holds: a client cannot open it
+    -- through ox_inventory's own open callback, whether it guesses the id or not. Only the server can, with
+    -- forceOpenInventory, after the checks in lofi_event:dropOpen.
+    math.randomseed(os.time() + GetGameTimer())
+
+    local id = ('fsdrop_%x%x%x%x'):format(math.random(0, 0x7fffffff), math.random(0, 0x7fffffff), math.random(0, 0x7fffffff), GetGameTimer())
+    local pub = math.random(100000, 2000000000)
+
+    exports.ox_inventory:RegisterStash(id, 'Supply drop', cfg.slots, cfg.maxWeight, false, { fsdrop_nobody = 0 })
+    exports.ox_inventory:ClearInventory(id)
+
+    local failed = {}
+
+    for i = 1, #items do
+        if not exports.ox_inventory:AddItem(id, items[i].name, items[i].count) then
+            failed[#failed + 1] = items[i].label
+        end
+    end
+
+    if #failed > 0 then
+        exports.ox_inventory:ClearInventory(id)
+        return { ok = false, message = 'Would not fit in the crate: ' .. table.concat(failed, ', ') .. '. Lower the amounts.' }
+    end
+
+    local now = GetGameTimer()
+
+    FSDrop.cur = {
+        id = id, pub = pub, x = x, y = y, z = Zone.z,
+        landAt = now + cfg.fallSeconds * 1000,
+        endAt = now + (cfg.fallSeconds + cfg.lifetimeSeconds) * 1000,
+        items = items, by = source,
+    }
+
+    local view = FSDrop.view()
+
+    for _, src in ipairs(FSDrop.audience()) do TriggerClientEvent('lofi_event:drop', src, view) end
+    TriggerClientEvent('lofi_event:drop', source, view)
+
+    SetTimeout((cfg.fallSeconds + cfg.lifetimeSeconds) * 1000, function()
+        if FSDrop.cur and FSDrop.cur.id == id then FSDrop.finish('expired') end
+    end)
+
+    local rows = {}
+    for i = 1, #items do rows[i] = ('%dx %s'):format(items[i].count, items[i].name) end
+
+    log('drop-call', nil, cidOf(source), nameOf(getPlayer(source)),
+        ('%.0f, %.0f | %s'):format(x, y, table.concat(rows, ', ')))
+
+    announce('Supply drop incoming', ('Lands in %d seconds. Check your map.'):format(cfg.fallSeconds))
+
+    return { ok = true, message = ('Drop called: %d item row(s), landing in %d s.'):format(#items, cfg.fallSeconds) }
+end)
+
+lib.callback.register('lofi_event:admin:dropClear', function(source)
+    if not isAdmin(source) then return { ok = false, message = 'Not allowed.' } end
+    if not FSDrop.cur then return { ok = false, message = 'There is no drop.' } end
+
+    FSDrop.finish('cancelled by an admin')
+
+    return { ok = true, message = 'Drop cancelled and removed.' }
+end)
+
+---A player at the crate asks to open it. The server checks everything: in the event, landed, close enough.
+lib.callback.register('lofi_event:dropOpen', function(source)
+    local cur, cfg = FSDrop.cur, FSDrop.cfg()
+    if not cur or not cfg then return { ok = false, message = 'There is no drop.' } end
+
+    local now = GetGameTimer()
+    if FSDrop.last[source] and now - FSDrop.last[source] < 1000 then return { ok = false, message = 'Slow down.' } end
+    FSDrop.last[source] = now
+
+    if not FSDrop.isMember(source) and not isAdmin(source) then
+        return { ok = false, message = 'Only players in the event can open it.' }
+    end
+
+    if now < cur.landAt then return { ok = false, message = 'It has not landed yet.' } end
+
+    local ped = GetPlayerPed(source)
+    if not ped or ped == 0 then return { ok = false, message = 'Could not read your position.' } end
+
+    local p = GetEntityCoords(ped)
+
+    if #(vector2(p.x, p.y) - vector2(cur.x, cur.y)) > cfg.openRadius + 3.0 or math.abs(p.z - cur.z) > 80.0 then
+        return { ok = false, message = 'Get closer to the crate.' }
+    end
+
+    exports.ox_inventory:forceOpenInventory(source, 'stash', cur.id)
+
+    return { ok = true }
+end)
+
+AddEventHandler('playerDropped', function() FSDrop.last[source] = nil end)
+
+AddEventHandler('onResourceStop', function(res)
+    if res == GetCurrentResourceName() and FSDrop.cur then
+        pcall(function() exports.ox_inventory:ClearInventory(FSDrop.cur.id) end)
+    end
+end)
+
 -- ── Gunsmith callbacks (panel tab) ────────────────────────────────────────
 
 ---(Defined here, after `Round` exists, so it does not read a nil global.) Once they have equipped, a round freezes the build.
@@ -3138,6 +3541,8 @@ lib.callback.register('lofi_event:gunsmithSet', function(source, build)
     -- The panel sends the build as a JSON string (a nested table did not survive the trip from the
     -- page: the server kept receiving an empty one).
     if type(build) == 'string' then
+        if #build > 1000 then return { ok = false, message = 'Bad build.' } end
+
         local ok, decoded = pcall(json.decode, build)
         build = ok and decoded or {}
     end

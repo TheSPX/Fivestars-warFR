@@ -807,6 +807,7 @@
         layoutList:['M4 4h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z',
                     'M4 14h5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z',
                     'M14 5h7', 'M14 10h7', 'M14 15h7', 'M14 20h7'],
+        box:       ['M21 8l-9-5-9 5v8l9 5 9-5z', 'M3 8l9 5 9-5', 'M12 13v8'],
         crosshair: ['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', 'M22 12h-4', 'M6 12H2', 'M12 6V2', 'M12 22v-4'],
         list:      ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
         timer:     ['M10 2h4', 'M12 14l3-3', 'M20 14a8 8 0 1 1-16 0 8 8 0 0 1 16 0'],
@@ -2521,6 +2522,7 @@
     }
 
     function closeAdminPanel() {
+        closeDrops();
         adminPanelEl.classList.remove('shown');
 
         if (adminTicker) { clearTimeout(adminTicker); adminTicker = null; }
@@ -2734,6 +2736,13 @@
                 fields: [{ key: 'radius', label: 'Radius in metres', type: 'number',
                     value: Math.round(zoneInfo.radius || 400), min: 20, max: 2000 }]
             }, 'admin:zoneSet', [400]);
+
+            var dropBtn = el('button', 'btn', zoneActs);
+
+            dropBtn.type = 'button';
+            dropBtn.appendChild(uiIcon('box', 15));
+            dropBtn.appendChild(document.createTextNode('Supply drop'));
+            dropBtn.addEventListener('click', function () { openDrops(); });
 
             if (!zoneInfo.active) {
                 zoneButton('Raise zone', 'check', null, 'admin:zoneStart', []);
@@ -3127,6 +3136,329 @@
         });
     }
 
+    /* ── Supply drop planner ─────────────────────────────────────────────
+       A map of the arena (schematic radar: the zone circle, a grid, live dots for the players), click to choose
+       where the crate comes down, a list of items, Call. The server owns every rule; this only draws and sends.
+       It has its OWN container and its own 2 s poll while it is open: the admin page rebuilds itself when the
+       event changes, and that must never wipe an item list that is half typed. */
+
+    var DR = { open: false, data: null, spot: null, rows: [{ name: '', count: 1 }], timer: 0, dots: null, built: false, catalog: [] };
+    var drEl = null;
+
+    function drWorldToMap(zone, wx, wy) {
+        var s = 170 / zone.radius;
+
+        return [200 + (wx - zone.x) * s, 200 - (wy - zone.y) * s];
+    }
+
+    function drMapToWorld(zone, mx, my) {
+        var s = 170 / zone.radius;
+
+        return [zone.x + (mx - 200) / s, zone.y - (my - 200) / s];
+    }
+
+    function drSvg(tag, attrs, parent) {
+        var n = document.createElementNS(SVG_NS, tag);
+
+        for (var k in attrs) if (Object.prototype.hasOwnProperty.call(attrs, k)) n.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(n);
+
+        return n;
+    }
+
+    function drFmtTime(ms) {
+        var s = Math.max(0, Math.round(ms / 1000));
+
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    }
+
+    function buildDrops() {
+        if (DR.built) return;
+        DR.built = true;
+
+        drEl = el('div', 'dr-panel hidden', adminPanelEl.querySelector('.sheet'));
+
+        var head = el('div', 'dr-head', drEl);
+        var back = el('button', 'btn', head);
+
+        back.type = 'button';
+        back.textContent = 'Back';
+        back.addEventListener('click', closeDrops);
+
+        var title = el('div', 'dr-title', head);
+
+        el('small', null, title).textContent = 'Zone // Airdrop';
+        el('b', null, title).textContent = 'Supply drop';
+
+        DR.status = el('div', 'dr-status', head);
+
+        var body = el('div', 'dr-body', drEl);
+        var left = el('div', 'dr-left', body);
+        var right = el('div', 'dr-right', body);
+
+        // map
+        DR.svg = drSvg('svg', { viewBox: '0 0 400 400', 'class': 'dr-map' }, left);
+        DR.mapLayer = drSvg('g', {}, DR.svg);
+        DR.dotLayer = drSvg('g', {}, DR.svg);
+        DR.spotLayer = drSvg('g', {}, DR.svg);
+        DR.read = el('div', 'dr-read', left);
+
+        DR.svg.addEventListener('click', function (e) {
+            var zone = DR.data && DR.data.zone;
+
+            if (!zone || !zone.placed || DR.data.drop) return;
+
+            var pt = DR.svg.createSVGPoint();
+
+            pt.x = e.clientX;
+            pt.y = e.clientY;
+
+            var m = pt.matrixTransform(DR.svg.getScreenCTM().inverse());
+            var w = drMapToWorld(zone, m.x, m.y);
+            var dist = Math.hypot(w[0] - zone.x, w[1] - zone.y);
+
+            if (dist > zone.radius) { toast('That spot is outside the zone.', true); return; }
+
+            DR.spot = { x: Math.round(w[0] * 10) / 10, y: Math.round(w[1] * 10) / 10 };
+            drPaintSpot();
+            drUpdateButtons();
+        });
+
+        // items
+        el('h3', 'dr-h', right).textContent = 'Crate contents';
+        DR.list = el('div', 'dr-items', right);
+
+        var add = el('button', 'btn dr-add', right);
+
+        add.type = 'button';
+        add.textContent = '+ Add item';
+        add.addEventListener('click', function () {
+            if (DR.rows.length >= ((DR.data && DR.data.limits && DR.data.limits.maxItems) || 12)) return toast('That is the most rows a drop can hold.', true);
+
+            DR.rows.push({ name: '', count: 1 });
+            drPaintRows();
+        });
+
+        DR.datalist = el('datalist', null, right);
+        DR.datalist.id = 'drItemNames';
+
+        DR.note = el('p', 'dr-note', right);
+
+        var acts = el('div', 'dr-acts', right);
+
+        DR.callBtn = el('button', 'btn primary', acts);
+        DR.callBtn.type = 'button';
+        DR.callBtn.appendChild(uiIcon('box', 15));
+        DR.callBtn.appendChild(document.createTextNode('Call the drop'));
+        DR.callBtn.addEventListener('click', drCall);
+
+        DR.clearBtn = el('button', 'btn danger', acts);
+        DR.clearBtn.type = 'button';
+        DR.clearBtn.textContent = 'Cancel the drop';
+        DR.clearBtn.addEventListener('click', function () {
+            post('hubAction', { action: 'admin:dropClear', args: [] }, function (res) {
+                if (res && res.message) toast(res.message, !res.ok);
+                drPoll();
+            });
+        });
+    }
+
+    function drPaintRows() {
+        DR.list.textContent = '';
+
+        DR.rows.forEach(function (row, i) {
+            var line = el('div', 'dr-row', DR.list);
+            var name = el('input', 'dr-name', line);
+            var count = el('input', 'dr-count', line);
+            var del = el('button', 'iconbtn warn', line);
+
+            name.type = 'text';
+            name.placeholder = 'item name (e.g. armor, WEAPON_CARBINERIFLE)';
+            name.value = row.name;
+            name.setAttribute('list', 'drItemNames');
+            name.autocomplete = 'off';
+            name.spellcheck = false;
+            name.addEventListener('input', function () { row.name = name.value; drUpdateButtons(); });
+
+            count.type = 'number';
+            count.min = 1;
+            count.value = row.count;
+            count.addEventListener('input', function () { row.count = parseInt(count.value, 10) || 0; });
+
+            del.type = 'button';
+            del.title = 'Remove';
+            del.textContent = '\u00d7';
+            del.addEventListener('click', function () {
+                DR.rows.splice(i, 1);
+                if (!DR.rows.length) DR.rows.push({ name: '', count: 1 });
+                drPaintRows();
+                drUpdateButtons();
+            });
+        });
+    }
+
+    function drPaintMap() {
+        var data = DR.data;
+
+        DR.mapLayer.textContent = '';
+
+        if (!data || !data.zone || !data.zone.placed) return;
+
+        var z = data.zone;
+        var step = z.radius > 1200 ? 500 : z.radius > 500 ? 250 : z.radius > 200 ? 100 : 50;
+        var s = 170 / z.radius;
+
+        drSvg('circle', { cx: 200, cy: 200, r: 170, 'class': 'dr-zone' }, DR.mapLayer);
+
+        for (var g = -Math.floor(z.radius / step) * step; g <= z.radius; g += step) {
+            var off = g * s;
+            var half = Math.sqrt(Math.max(0, 170 * 170 - off * off));
+
+            drSvg('line', { x1: 200 + off, y1: 200 - half, x2: 200 + off, y2: 200 + half, 'class': 'dr-grid' }, DR.mapLayer);
+            drSvg('line', { x1: 200 - half, y1: 200 + off, x2: 200 + half, y2: 200 + off, 'class': 'dr-grid' }, DR.mapLayer);
+        }
+
+        drSvg('line', { x1: 200, y1: 30, x2: 200, y2: 370, 'class': 'dr-axis' }, DR.mapLayer);
+        drSvg('line', { x1: 30, y1: 200, x2: 370, y2: 200, 'class': 'dr-axis' }, DR.mapLayer);
+
+        var lab = drSvg('text', { x: 200, y: 22, 'class': 'dr-cap', 'text-anchor': 'middle' }, DR.mapLayer);
+
+        lab.textContent = 'N  ·  ' + Math.round(z.radius) + ' m radius  ·  grid ' + step + ' m';
+    }
+
+    function drPaintDots() {
+        var data = DR.data;
+
+        DR.dotLayer.textContent = '';
+
+        if (!data || !data.zone || !data.zone.placed) return;
+
+        (data.players || []).forEach(function (p) {
+            var m = drWorldToMap(data.zone, p.x, p.y);
+
+            if (Math.hypot(m[0] - 200, m[1] - 200) > 178) return;
+
+            var dot = drSvg('circle', { cx: m[0], cy: m[1], r: 3.6, fill: p.c || '#fff', 'class': 'dr-dot' + (p.d ? ' out' : '') }, DR.dotLayer);
+            var t = drSvg('title', {}, dot);
+
+            t.textContent = p.n || '';
+        });
+
+        if (data.me) {
+            var me = drWorldToMap(data.zone, data.me.x, data.me.y);
+
+            drSvg('circle', { cx: me[0], cy: me[1], r: 6, 'class': 'dr-me' }, DR.dotLayer);
+        }
+
+        if (data.drop) {
+            var dm = drWorldToMap(data.zone, data.drop.x, data.drop.y);
+
+            drSvg('circle', { cx: dm[0], cy: dm[1], r: 10, 'class': 'dr-live' }, DR.dotLayer);
+        }
+    }
+
+    function drPaintSpot() {
+        DR.spotLayer.textContent = '';
+
+        var z = DR.data && DR.data.zone;
+
+        if (!DR.spot || !z) {
+            DR.read.textContent = z && z.placed ? 'Click the map to choose where it lands.' : 'Place the zone first (Place here), then come back.';
+            return;
+        }
+
+        var m = drWorldToMap(z, DR.spot.x, DR.spot.y);
+
+        drSvg('circle', { cx: m[0], cy: m[1], r: 13, 'class': 'dr-spot-ring' }, DR.spotLayer);
+        drSvg('line', { x1: m[0] - 18, y1: m[1], x2: m[0] + 18, y2: m[1], 'class': 'dr-spot' }, DR.spotLayer);
+        drSvg('line', { x1: m[0], y1: m[1] - 18, x2: m[0], y2: m[1] + 18, 'class': 'dr-spot' }, DR.spotLayer);
+
+        var away = Math.round(Math.hypot(DR.spot.x - z.x, DR.spot.y - z.y));
+
+        DR.read.textContent = 'Drop at X ' + DR.spot.x.toFixed(1) + '  Y ' + DR.spot.y.toFixed(1) + '  ·  ' + away + ' m from the centre';
+    }
+
+    function drUpdateButtons() {
+        var data = DR.data || {};
+        var live = !!data.drop;
+        var ready = !!(DR.spot && data.zone && data.zone.placed && DR.rows.some(function (r) { return r.name.trim(); }));
+
+        DR.callBtn.disabled = live || !ready;
+        DR.callBtn.classList.toggle('on', !live && ready);
+        DR.clearBtn.style.display = live ? '' : 'none';
+
+        if (live) {
+            var d = data.drop;
+
+            DR.status.textContent = d.fallLeft > 0 ? 'Falling · lands in ' + drFmtTime(d.fallLeft) : (d.looted ? 'Looted' : 'Landed') + ' · gone in ' + drFmtTime(d.lifeLeft);
+            DR.status.classList.add('on');
+            DR.note.textContent = 'One drop at a time. Cancel this one to call another.';
+        } else {
+            DR.status.textContent = 'No drop out';
+            DR.status.classList.remove('on');
+            DR.note.textContent = 'Anyone in the event can open it once it lands. The drop is announced to them with a marker on their map.';
+        }
+    }
+
+    function drPoll() {
+        if (!DR.open) return;
+
+        post('hubAction', { action: 'admin:dropMap', args: [DR.catalog.length ? false : true] }, function (res) {
+            if (!DR.open) return;
+
+            if (!res || !res.ok) {
+                DR.data = null;
+                DR.read.textContent = (res && res.message) || 'No answer from the server.';
+                return;
+            }
+
+            var firstZone = !DR.data || !DR.data.zone || DR.data.zone.x !== res.zone.x || DR.data.zone.y !== res.zone.y || DR.data.zone.radius !== res.zone.radius || DR.data.zone.placed !== res.zone.placed;
+
+            DR.data = res;
+
+            if (res.items && res.items.length) {
+                DR.catalog = res.items;
+                DR.datalist.textContent = '';
+                res.items.forEach(function (n) { el('option', null, DR.datalist).value = n; });
+            }
+
+            if (firstZone) { drPaintMap(); drPaintSpot(); }
+
+            drPaintDots();
+            drUpdateButtons();
+        });
+    }
+
+    function drCall() {
+        var items = DR.rows.filter(function (r) { return r.name.trim(); }).map(function (r) {
+            return { name: r.name.trim(), count: r.count };
+        });
+
+        post('hubAction', { action: 'admin:dropCall', args: [JSON.stringify({ x: DR.spot.x, y: DR.spot.y, items: items })] }, function (res) {
+            if (res && res.message) toast(res.message, !res.ok);
+            drPoll();
+        });
+    }
+
+    function openDrops() {
+        buildDrops();
+        DR.open = true;
+        DR.data = null;
+        DR.spot = null;
+        drPaintRows();
+        DR.read.textContent = 'Loading the map…';
+        drEl.classList.remove('hidden');
+        drPoll();
+        clearInterval(DR.timer);
+        DR.timer = setInterval(drPoll, 2000);
+    }
+
+    function closeDrops() {
+        DR.open = false;
+        clearInterval(DR.timer);
+        if (drEl) drEl.classList.add('hidden');
+    }
+
     function openSettings(settings, startView) {
         setUi(settings);
 
@@ -3234,6 +3566,9 @@
 
     document.addEventListener('keyup', function (event) {
         if (event.key !== 'Escape') return;
+
+        // The supply drop planner closes before anything under it does.
+        if (DR.open) return closeDrops();
 
         // Previewing the HUD: Esc only brings the panel back, it does not close it.
         if (isPreviewing()) return endPreview();

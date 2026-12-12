@@ -28,6 +28,10 @@ server_scripts {
 
 ui_page 'web/index.html'
 
+-- Page-to-game requests are only accepted for callbacks this resource registered (defence against forged
+-- NUI posts from the browser console / a cheat menu). Needs FiveM build 9549+.
+nui_callback_strict_mode 'true'
+
 files {
     'web/index.html',
     'web/style.css',

@@ -68,6 +68,31 @@ Config.SoloCommand = 'eventsolo'
 -- snow animation only runs while the panel is open). false = off.
 Config.Christmas  = true
 
+-- ── Supply drops ──────────────────────────────────────────────────────────
+--
+--  An admin opens /eventadmin -> Zone -> Supply drop, clicks a spot on the map of the arena, lists the items
+--  (any ox_inventory item + count) and calls it. A crate with a parachute then falls from the sky onto that
+--  spot; every player in the event is told where and when, and anyone in the event who reaches it can open
+--  it. One drop at a time. Everything is decided on the server; the crate itself is drawn by each client as a
+--  local prop only while the player is near it, so it costs nothing when nobody is close.
+Config.Drops = {
+    enabled = true,
+
+    fallSeconds = 25,        -- from the sky to the ground
+    height = 220.0,          -- metres above the ground it starts falling from
+    lifetimeSeconds = 600,   -- after it lands the crate stays this long, then it is removed (items too)
+    openRadius = 3.0,        -- metres: how close a player must stand to open it
+    blipRadius = 70.0,       -- the circle players see on their map
+
+    maxItems = 12,           -- rows an admin may add to one drop
+    maxCount = 2000,         -- per row
+    slots = 40,
+    maxWeight = 400000,      -- grams
+
+    crateModel = 'prop_drop_armscrate_01',
+    chuteModel = 'p_cargo_chute_s',
+}
+
 Config.RoundHud   = true                                  -- top-centre bar: squads left + round time
 Config.Nameplates = { enabled = true, distance = 60.0 }  -- teammate name, health and armour over their heads
 Config.SoloDefault = false
@@ -91,7 +116,7 @@ Config.SimInterval = 4      -- seconds between simulated eliminations
 -- god -> admin -> mod (lines 109-110), so a god holds `admin` but an admin never
 -- holds `god`. Gods promoted from the DB pass too -- lofi_adminperms maps
 -- admin_group owner/head_administrator/developer onto god.
-Config.AdminPermission = 'admin'  -- this box: group.admin holds the 'admin' ace
+Config.AdminPermission = 'god'  -- qbcore god only (live). The dev box has no god ace: set 'admin' there
 
 -- Who actually gets /eventadmin and the admin panel.
 --
@@ -571,6 +596,12 @@ Config.Hud = {
 -- never fight for the same space.
 Config.KillFeed = {
     enabled = true,
+
+    -- Who gets the kill is decided by the SERVER (it asks the game who the source of death was), not by the
+    -- victim's client. Only when the game cannot say is the client's claim used, and then only if the claimed
+    -- killer is a real player within `claimRange` metres of the victim. false = old behaviour (trust the client).
+    verifyKiller = true,
+    claimRange = 150.0,
 
     -- Whose deaths you see:
     --   'event' — every death in every live squad (what an event wants)

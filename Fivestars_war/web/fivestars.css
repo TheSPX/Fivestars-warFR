@@ -440,3 +440,36 @@ body.gs-dragging, body.gs-dragging * { cursor: grabbing !important; }
 
 /* Preview HUD: the panel's full-screen dark plate goes too, so the game and the HUD are seen clean */
 #settings.previewing, #settings.previewing:not(.admin) { background: none !important; transition: background .15s; }
+
+/* ── Supply drop planner (admin panel) ──────────────────────────────────── */
+.dr-panel { position: absolute; inset: 0; z-index: 12; display: flex; flex-direction: column; background: #0a090c !important; }
+.dr-panel.hidden { display: none; }
+.dr-head { display: flex; align-items: center; gap: 16px; padding: 18px 5vw 14px; border-bottom: 1px solid var(--fs-line); }
+.dr-title small { display: block; font: 400 11px var(--fs-mono); letter-spacing: .26em; text-transform: uppercase; color: var(--fs-crimson); }
+.dr-title b { display: block; margin-top: 3px; font: 700 26px/1 var(--fs-display); letter-spacing: .06em; text-transform: uppercase; color: var(--fs-ink); }
+.dr-status { margin-left: auto; padding: 8px 14px; border: 1px solid var(--fs-line); border-radius: 999px; font: 600 12px var(--fs-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--fs-muted); }
+.dr-status.on { color: var(--fs-gold); border-color: rgba(217,195,140,.4); background: rgba(217,195,140,.08); }
+.dr-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; padding: 18px 5vw 24px; overflow: auto; }
+.dr-left { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.dr-map { width: min(100%, 62vh); aspect-ratio: 1; cursor: crosshair; background: radial-gradient(circle at 50% 50%, rgba(201,87,122,.07), transparent 70%); border: 1px solid var(--fs-line); border-radius: 8px; }
+.dr-zone { fill: rgba(201,87,122,.07); stroke: var(--fs-crimson); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.dr-grid { stroke: rgba(255,255,255,.07); stroke-width: 1; }
+.dr-axis { stroke: rgba(255,255,255,.14); stroke-width: 1; }
+.dr-cap { fill: var(--fs-muted); font: 400 9px var(--fs-mono); letter-spacing: .12em; text-transform: uppercase; }
+.dr-dot { stroke: rgba(0,0,0,.6); stroke-width: .8; }
+.dr-dot.out { opacity: .35; }
+.dr-me { fill: none; stroke: #fff; stroke-width: 1.6; }
+.dr-live { fill: rgba(217,195,140,.2); stroke: var(--fs-gold); stroke-width: 1.6; }
+.dr-spot { stroke: var(--fs-gold); stroke-width: 1.6; }
+.dr-spot-ring { fill: rgba(217,195,140,.12); stroke: var(--fs-gold); stroke-width: 1.6; }
+.dr-read { min-height: 18px; font: 400 12px var(--fs-mono); letter-spacing: .08em; color: var(--fs-soft); text-align: center; }
+.dr-h { margin: 0 0 10px; font: 600 12px var(--fs-mono); letter-spacing: .24em; text-transform: uppercase; color: var(--fs-muted); }
+.dr-right { min-width: 0; }
+.dr-items { display: grid; gap: 8px; }
+.dr-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 34px; gap: 8px; align-items: center; }
+.dr-row input { height: 36px; padding: 0 10px; border: 1px solid var(--fs-line); border-radius: 6px; background: rgba(255,255,255,.05); color: var(--fs-ink); font: 500 13px var(--fs-mono); outline: none; }
+.dr-row input:focus { border-color: var(--fs-crimson); }
+.dr-add { margin-top: 10px; }
+.dr-note { margin: 14px 0 0; font-size: 12px; line-height: 1.5; color: var(--fs-muted); }
+.dr-acts { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+@media (max-width: 900px) { .dr-body { grid-template-columns: 1fr; } }
