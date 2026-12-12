@@ -63,6 +63,11 @@ Config.SimCommand = 'eventsim'
 Config.SoloCommand = 'eventsolo'
 
 -- In-round HUD extras (display only).
+-- Seasonal look for the event panel: falling snow, snow on the panel and tab bar, string lights, a Santa
+-- hat on the logo. Panel only, never the in-round HUD, and it costs nothing while the panel is shut (the
+-- snow animation only runs while the panel is open). false = off.
+Config.Christmas  = true
+
 Config.RoundHud   = true                                  -- top-centre bar: squads left + round time
 Config.Nameplates = { enabled = true, distance = 60.0 }  -- teammate name, health and armour over their heads
 Config.SoloDefault = false

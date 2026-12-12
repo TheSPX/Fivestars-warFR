@@ -529,3 +529,134 @@
         }
     });
 })();
+
+/* Christmas theme for the event panel (Config.Christmas -> `theme` message). Panel only.
+   Cost control: snow is ONE small canvas, 40 flakes, 30 fps, and it only runs while the panel is open,
+   not while the HUD is being previewed, and not while the tab is hidden. Everything else (snow caps, string
+   lights, the hat) is static markup + CSS; the bulbs blink by changing opacity only. */
+(function () {
+    var root = document.getElementById('settings');
+    if (!root) return;
+
+    var NS = 'http://www.w3.org/2000/svg';
+    var canvas = null, ctx = null, flakes = [], raf = 0, last = 0, enabled = false, built = false;
+    var W = 0, H = 0;
+
+    function build() {
+        if (built) return;
+        built = true;
+
+        var sheet = root.querySelector('.sheet');
+        var head = root.querySelector('.sheet-head');
+        var tabs = root.querySelector('.tabs');
+
+        // snow piled on top of the tab bar, like the nav pill on the reference site
+        var cap = document.createElement('div');
+        cap.className = 'xm-cap';
+        if (tabs) tabs.appendChild(cap); else sheet.insertBefore(cap, sheet.firstChild);
+
+        // string lights strung along the top of the tab bar (inside it: the sheet is a grid, an extra
+        // child of the sheet would become a row of its own)
+        if (tabs) {
+            var lights = document.createElement('div');
+            lights.className = 'xm-lights';
+            lights.appendChild(document.createElement('i'));
+            tabs.appendChild(lights);
+        }
+
+        // Santa hat on the logo
+        canvas = document.createElement('canvas');
+        canvas.className = 'xm-snow';
+        root.appendChild(canvas);
+        ctx = canvas.getContext('2d');
+    }
+
+    function size() {
+        W = root.clientWidth || 1280;
+        H = root.clientHeight || 720;
+        canvas.width = W;
+        canvas.height = H;
+    }
+
+    function seed() {
+        flakes = [];
+
+        for (var i = 0; i < 40; i++) {
+            flakes.push({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 1.8,
+                          v: 16 + Math.random() * 30, p: Math.random() * 6.28, s: 8 + Math.random() * 14 });
+        }
+    }
+
+    function running() {
+        return enabled && !document.hidden && root.classList.contains('shown') && !root.classList.contains('previewing');
+    }
+
+    function frame(now) {
+        raf = 0;
+
+        if (!running()) return;
+
+        var dt = now - last;
+
+        if (dt >= 33) {                 // ~30 fps is plenty for snow
+            dt = Math.min(dt, 100) / 1000;
+            last = now;
+
+            ctx.clearRect(0, 0, W, H);
+            ctx.fillStyle = 'rgba(255,255,255,.85)';
+            ctx.beginPath();
+
+            for (var i = 0; i < flakes.length; i++) {
+                var f = flakes[i];
+
+                f.y += f.v * dt;
+                f.p += dt;
+                f.x += Math.sin(f.p) * f.s * dt;
+
+                if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; }
+                if (f.x > W + 4) f.x = -4; else if (f.x < -4) f.x = W + 4;
+
+                ctx.moveTo(f.x + f.r, f.y);
+                ctx.arc(f.x, f.y, f.r, 0, 6.2832);
+            }
+
+            ctx.fill();
+        }
+
+        raf = requestAnimationFrame(frame);
+    }
+
+    function sync() {
+        if (!enabled) return;
+
+        if (running()) {
+            if (!raf) {
+                size();
+                if (!flakes.length) seed();
+                last = performance.now();
+                raf = requestAnimationFrame(frame);
+            }
+        } else if (ctx) {
+            if (raf) { cancelAnimationFrame(raf); raf = 0; }
+            ctx.clearRect(0, 0, W, H);
+        }
+    }
+
+    function apply(on) {
+        enabled = !!on;
+
+        if (enabled) build();
+
+        root.classList.toggle('xmas', enabled);
+        sync();
+    }
+
+    new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['class'] });
+    document.addEventListener('visibilitychange', sync);
+
+    window.addEventListener('message', function (e) {
+        var d = e.data;
+
+        if (d && d.action === 'theme') apply(d.christmas);
+    });
+})();

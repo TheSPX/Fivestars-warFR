@@ -140,6 +140,7 @@ end
 
 local function pushSettings()
     SendNUIMessage({ action = 'ui', data = uiSettings() })
+    SendNUIMessage({ action = 'theme', christmas = Config.Christmas == true })
 end
 
 ---KVP is the only client-side store there is — a resource cannot write its own

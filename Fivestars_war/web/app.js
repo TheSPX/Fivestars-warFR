@@ -3159,6 +3159,7 @@
     }
 
     function closeSettings() {
+        settingsEl.classList.remove('previewing');
         settingsEl.classList.remove('shown');
         settingsEl.classList.remove('dirty');
 
@@ -3206,8 +3207,36 @@
         post('uiClose', {});
     });
 
+    /* ── Preview HUD ─────────────────────────────────────────────────────
+       Hides the panel so the HUD (and the demo roster and feed that Settings already raises) can be
+       judged on its own. Nothing is sent to the server and nothing is created per frame: it is one
+       class on the panel. The sliders keep working behind it, Esc or the pill brings the panel back. */
+    var previewBtn = document.getElementById('btnPreview');
+    var pvExit = el('button', 'pv-exit', settingsEl);
+
+    previewBtn.insertBefore(uiIcon('eye', 16), previewBtn.firstChild);
+    pvExit.type = 'button';
+    pvExit.appendChild(uiIcon('eye', 15));
+    pvExit.appendChild(document.createTextNode('Previewing HUD'));
+    el('small', null, pvExit).textContent = 'Click or press Esc to return';
+
+    function isPreviewing() { return settingsEl.classList.contains('previewing'); }
+
+    function endPreview() {
+        settingsEl.classList.remove('previewing');
+    }
+
+    previewBtn.addEventListener('click', function () {
+        hideTip();
+        settingsEl.classList.add('previewing');
+    });
+    pvExit.addEventListener('click', endPreview);
+
     document.addEventListener('keyup', function (event) {
         if (event.key !== 'Escape') return;
+
+        // Previewing the HUD: Esc only brings the panel back, it does not close it.
+        if (isPreviewing()) return endPreview();
 
         // The results board takes Esc first, so it can be dismissed without
         // waiting out its twenty seconds.
@@ -3237,6 +3266,7 @@
         }
 
         if (settingsEl.classList.contains('hidden')) return;
+        if (isPreviewing()) return;
 
         if (event.key === 'Enter' && modalEl.classList.contains('open')) {
             event.preventDefault();
