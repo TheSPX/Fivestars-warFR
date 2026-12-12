@@ -28,10 +28,6 @@ server_scripts {
 
 ui_page 'web/index.html'
 
--- nui_callback_strict_mode is deliberately NOT set: this resource's folder name has capital letters
--- (Fivestars_war) and the NUI frame's host is lower-cased, so strict mode rejects every panel request and
--- /event opens blank with the cursor stuck. Leave it off unless the folder is renamed to all lower-case.
-
 files {
     'web/index.html',
     'web/style.css',

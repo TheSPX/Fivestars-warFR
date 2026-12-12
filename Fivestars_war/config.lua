@@ -597,12 +597,6 @@ Config.Hud = {
 Config.KillFeed = {
     enabled = true,
 
-    -- Who gets the kill is decided by the SERVER (it asks the game who the source of death was), not by the
-    -- victim's client. Only when the game cannot say is the client's claim used, and then only if the claimed
-    -- killer is a real player within `claimRange` metres of the victim. false = old behaviour (trust the client).
-    verifyKiller = true,
-    claimRange = 150.0,
-
     -- Whose deaths you see:
     --   'event' — every death in every live squad (what an event wants)
     --   'squad' — only your own squad's

@@ -2146,66 +2146,6 @@ end
 
 ---The victim's client reporting its own death. `payload.killer` is a server id
 ---or nil, `payload.cause` the weapon hash the game gave them.
--- ── Who really killed them ────────────────────────────────────────────────
--- The victim's client used to be trusted for the killer's id, so a cheater (or two friends) could credit
--- kills to anybody or frame a rival. The server now asks the game itself who the source of death was.
--- Result: playerSrc|nil, certain. `certain` = the server could tell for itself.
-FSKill = {}
-
-function FSKill.cfg()
-    local c = Config.KillFeed or {}
-
-    return c.verifyKiller ~= false, tonumber(c.claimRange) or 150.0
-end
-
-function FSKill.resolve(victimSrc, claimedSrc)
-    local verify, range = FSKill.cfg()
-
-    if not verify then return claimedSrc, false end
-
-    local ok, killer, certain = pcall(function()
-        local vped = GetPlayerPed(victimSrc)
-
-        if not vped or vped == 0 then return nil, false end
-
-        local sod = GetPedSourceOfDeath(vped)
-
-        if sod and sod ~= 0 then
-            -- killed by a vehicle: the driver did it
-            if GetEntityType(sod) == 2 then
-                local driver = GetPedInVehicleSeat(sod, -1)
-                if driver and driver ~= 0 then sod = driver end
-            end
-
-            if GetEntityType(sod) == 1 then
-                for _, id in ipairs(GetPlayers()) do
-                    local n = tonumber(id)
-
-                    if n and GetPlayerPed(n) == sod then return n, true end
-                end
-            end
-
-            -- an NPC, an object, the world: nobody gets the kill
-            return nil, true
-        end
-
-        -- The game does not say. Accept the client's claim only for a real player who is actually near the victim.
-        if claimedSrc and claimedSrc > 0 and claimedSrc ~= victimSrc then
-            local kped = GetPlayerPed(claimedSrc)
-
-            if kped and kped ~= 0 and #(GetEntityCoords(kped) - GetEntityCoords(vped)) <= range then
-                return claimedSrc, false
-            end
-        end
-
-        return nil, false
-    end)
-
-    if not ok then return claimedSrc, false end    -- a native missing on this build: keep the old behaviour
-
-    return killer, certain
-end
-
 RegisterNetEvent('lofi_event:death', function(payload)
     local src = source
 
@@ -2277,31 +2217,6 @@ RegisterNetEvent('lofi_event:death', function(payload)
         member.deathPending = nil
 
         if member.lastDeath and (os.time() - member.lastDeath) < DEATH_COOLDOWN then return end
-
-        -- Replace what the client claimed with what the server can see.
-        do
-            local realSrc, certain = FSKill.resolve(src, killerSrc)
-
-            if realSrc ~= killerSrc then
-                debug('kill feed: %s claimed %s as the killer, the server says %s%s', member.name, tostring(killerSrc), tostring(realSrc),
-                    certain and '' or ' (not certain)')
-            end
-
-            killerSrc = realSrc
-            killerCid, killerName, killerSquad = nil, nil, nil
-
-            if killerSrc and killerSrc > 0 and killerSrc ~= src then
-                killerCid = cidOf(killerSrc)
-
-                if killerCid then
-                    local KillerPlayer = getPlayer(killerSrc)
-                    killerName = KillerPlayer and nameOf(KillerPlayer) or nil
-                    killerSquad = squadOf(killerCid)
-                end
-            end
-
-            suicide = killerSrc ~= nil and killerSrc == src
-        end
 
         member.lastDeath = os.time()
         member.deaths = (member.deaths or 0) + 1
