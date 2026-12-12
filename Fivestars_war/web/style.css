@@ -1,0 +1,2379 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   lofi_event — squad list
+
+   Modelled on the squad HUDs in Battlefield, PUBG and Squad: a coloured
+   rail, numbered slots, condensed uppercase names and a hairline health
+   bar. Deliberately NO panel and NO background — it reads over the world
+   on text shadow alone, the way a game HUD does, instead of sitting in a
+   box like a menu.
+
+   The page is pointer-events:none, so the HUDs cannot swallow a click. The
+   layout panel at the bottom of this file is the one exception, and only
+   while it is open.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+    -webkit-font-smoothing: antialiased;
+}
+
+:root {
+    --accent: #4d9dff;
+    --scale: 1;
+    --unit: calc(12px * var(--scale));
+
+    --ok: #5ddc72;
+    --warn: #ffc24d;
+    --bad: #ff4d4d;
+
+    /* The kill feed's drawn cause icons. White: they sit between two
+       coloured names over a moving world, and any hue of their own competed
+       with the squad colours either side of them. */
+    --glyph: #ffffff;
+}
+
+/* ── Shell ──────────────────────────────────────────────────────────── */
+
+.squad {
+    /* Redeclared here, NOT only on :root. A custom property whose value
+       references another one is resolved on the element it is declared on, so
+       --unit on :root was always 12px * :root's --scale, and the --scale that
+       app.js sets on this element did nothing at all. Config.Hud.scale was a
+       dead setting until this line. */
+    --unit: calc(12px * var(--scale));
+
+    /* `top` places the MIDDLE of the block, not its top edge — hence the -50%
+       in every transform below. Two reasons:
+         · "centred" is then one number (50) rather than a value that only
+           centres the roster size it was measured against;
+         · the list stops walking down the screen as people join. Anchored by
+           its top edge, a squad growing from 1 to 10 pushed its own bottom
+           260px lower; anchored by its middle it grows both ways and the
+           block stays where it was put.
+       The slide-in transform has to carry it too, or the HUD jumps half its
+       own height the moment it is shown. */
+    position: absolute;
+    top: 50%;
+    display: flex;
+    gap: calc(var(--unit) * 0.55);
+    width: calc(var(--unit) * 14.5);
+
+    font-family: 'Segoe UI Semibold', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+    font-size: var(--unit);
+    line-height: 1;
+    color: #fff;
+
+    opacity: 0;
+    transform: translate(-10px, -50%);
+    transition: opacity .22s ease, transform .22s ease;
+}
+
+.squad.shown {
+    opacity: 1;
+    transform: translate(0, -50%);
+}
+
+.squad.hidden {
+    display: none;
+}
+
+/* --edge is a percentage of screen width pushed in from whichever side this
+   is on, so a HUD can be walked past somebody else's without changing sides. */
+.squad.left {
+    left: calc(var(--edge, 0%) + var(--unit) * 1.6);
+}
+
+.squad.right {
+    right: calc(var(--edge, 0%) + var(--unit) * 1.6);
+    flex-direction: row-reverse;
+    transform: translate(10px, -50%);
+}
+
+.squad.right.shown {
+    transform: translate(0, -50%);
+}
+
+.squad.right .body {
+    text-align: right;
+}
+
+.squad.right .head,
+.squad.right .row {
+    flex-direction: row-reverse;
+}
+
+/* The one solid mark on screen: a thin bar in the squad's colour. */
+.rail {
+    width: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 calc(var(--unit) * 0.5) rgba(0, 0, 0, .9);
+    flex: 0 0 auto;
+}
+
+.body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+
+.head {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--unit) * 0.4);
+    margin-bottom: calc(var(--unit) * 0.5);
+}
+
+.tag {
+    font-size: calc(var(--unit) * 0.6);
+    font-weight: 700;
+    letter-spacing: .16em;
+    color: var(--accent);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .95);
+    flex: 0 0 auto;
+}
+
+.name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: calc(var(--unit) * 0.78);
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .95);
+}
+
+.count {
+    flex: 0 0 auto;
+    font-size: calc(var(--unit) * 0.62);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, .45);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .95);
+}
+
+/* ── Rows ───────────────────────────────────────────────────────────── */
+
+.rows {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--unit) * 0.32);
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 0.42);
+    animation: slot-in .18s ease both;
+}
+
+@keyframes slot-in {
+    from { opacity: 0; transform: translateY(-3px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Slot number — filled once they are kitted, hollow while they wait. */
+.slot {
+    flex: 0 0 auto;
+    width: calc(var(--unit) * 1.05);
+    height: calc(var(--unit) * 1.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    font-size: calc(var(--unit) * 0.62);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+
+    color: rgba(255, 255, 255, .55);
+    border: 1px solid rgba(255, 255, 255, .28);
+    background: rgba(0, 0, 0, .35);
+    clip-path: polygon(0 0, 100% 0, 100% 72%, 72% 100%, 0 100%);
+}
+
+.row.ready .slot {
+    color: #0b0b0d;
+    border-color: var(--accent);
+    background: var(--accent);
+}
+
+.row.dead .slot {
+    color: #fff;
+    border-color: var(--bad);
+    background: var(--bad);
+}
+
+.row.me .slot {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .5);
+}
+
+.who {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.who .n {
+    display: block;
+    font-size: calc(var(--unit) * 0.72);
+    font-weight: 600;
+    letter-spacing: .045em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .95);
+}
+
+.row.me .who .n {
+    color: var(--accent);
+}
+
+/* Hairline health bar. No track when they are not kitted — an empty bar
+   reads as "dying" at a glance, and they are just standing in the lobby. */
+.bar {
+    display: block;
+    height: 2px;
+    margin-top: calc(var(--unit) * 0.2);
+    background: rgba(0, 0, 0, .55);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .8);
+    overflow: hidden;
+}
+
+.bar > i {
+    display: block;
+    height: 100%;
+    width: 100%;
+    background: var(--ok);
+    transform-origin: left center;
+    transition: transform .35s ease, background-color .35s ease;
+}
+
+.squad.right .bar > i {
+    transform-origin: right center;
+}
+
+.bar.warn > i { background: var(--warn); }
+.bar.bad  > i { background: var(--bad); }
+
+/* ── States ─────────────────────────────────────────────────────────── */
+
+.row.waiting .who .n {
+    color: rgba(255, 255, 255, .5);
+    font-weight: 500;
+}
+
+.row.dead {
+    opacity: .55;
+}
+
+.row.dead .who .n {
+    color: var(--bad);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+}
+
+.row.dead .bar > i {
+    background: var(--bad);
+    transform: scaleX(1);
+    opacity: .35;
+}
+
+/* Out of the round for good. Harder than "down", because down is a state you
+   come back from and this one is not. */
+.row.out {
+    opacity: .4;
+}
+
+.row.out .slot {
+    color: #fff;
+    border-color: rgba(255, 255, 255, .35);
+    background: rgba(0, 0, 0, .6);
+}
+
+.row.out .who .n {
+    color: rgba(255, 255, 255, .55);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+}
+
+/* Offline used to be opacity .28 and nothing else, which read as "this row is
+   broken" rather than "this player has dropped". It is dimmed enough to fall
+   behind the live rows, but still legible, and the OFF chip carries the reason
+   so nobody has to guess. */
+.row.offline {
+    opacity: .5;
+}
+
+.row.offline .who .n {
+    font-style: italic;
+    font-weight: 500;
+    color: rgba(255, 255, 255, .7);
+}
+
+/* Hollow, dashed and grey: visibly not one of the filled, kitted slots. */
+.row.offline .slot {
+    color: rgba(255, 255, 255, .45);
+    border-style: dashed;
+    border-color: rgba(255, 255, 255, .35);
+    background: rgba(0, 0, 0, .45);
+}
+
+.off {
+    flex: 0 0 auto;
+    font-size: calc(var(--unit) * 0.5);
+    font-weight: 700;
+    letter-spacing: .1em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+
+    padding: calc(var(--unit) * 0.12) calc(var(--unit) * 0.28);
+    color: #0b0b0d;
+    background: rgba(255, 255, 255, .72);
+    text-shadow: none;
+    clip-path: polygon(0 0, 100% 0, 100% 68%, 78% 100%, 0 100%);
+}
+
+.crown {
+    flex: 0 0 auto;
+    font-size: calc(var(--unit) * 0.55);
+    color: var(--accent);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .95);
+}
+
+/* ══ Kill feed ═══════════════════════════════════════════════════════════
+   Same language as the squad list and deliberately so: no panel, text
+   shadow only, condensed uppercase, the angled chip off the OFF badge, and
+   the squad-coloured rail reused as a tick in front of each name.
+
+   Reads killer → weapon → victim, the order every shooter's feed uses.
+   A death with nobody to blame drops the killer half and leads with the
+   cause, so "DROWNED  ANNA HALE" still parses at a glance.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.feed {
+    --fscale: 1;
+    --funit: calc(12px * var(--fscale));
+    --fslide: 10px;
+
+    /* Same anchoring as the squad list: `top` is the middle of the stack, so
+       50% is the middle of the screen and the feed opens evenly around it
+       instead of hanging off a fixed top edge. The rows keep their own
+       slide-in animation — this transform is on the container, which has
+       none of its own. */
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--funit) * 0.32);
+
+    max-width: calc(var(--funit) * 34);
+
+    font-family: 'Segoe UI Semibold', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+    font-size: var(--funit);
+    line-height: 1;
+    color: #fff;
+}
+
+.feed.off {
+    display: none;
+}
+
+.feed.right {
+    right: calc(var(--edge, 0%) + var(--funit) * 1.6);
+    align-items: flex-end;
+}
+
+.feed.left {
+    left: calc(var(--edge, 0%) + var(--funit) * 1.6);
+    align-items: flex-start;
+    --fslide: -10px;
+}
+
+.kill {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--funit) * 0.36);
+    white-space: nowrap;
+    animation: kill-in .2s ease both;
+}
+
+.kill.out {
+    animation: kill-out .45s ease both;
+}
+
+@keyframes kill-in {
+    from { opacity: 0; transform: translateX(var(--fslide)); }
+    to   { opacity: 1; transform: none; }
+}
+
+@keyframes kill-out {
+    from { opacity: 1; }
+    to   { opacity: 0; transform: translateY(calc(var(--funit) * -0.35)); }
+}
+
+.kill .k,
+.kill .v {
+    max-width: calc(var(--funit) * 11);
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    font-size: calc(var(--funit) * 0.74);
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+
+    /* Two shadows: a tight one for the edge and a wider one to lift the name
+       off a bright sky, which is where thin HUD text disappears. */
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .95), 0 0 6px rgba(0, 0, 0, .75);
+}
+
+.kill .k {
+    color: #fff;
+}
+
+/* The victim is struck through, exactly like a downed row in the squad
+   list — one death treatment across both HUDs. */
+.kill .v {
+    color: var(--bad);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+}
+
+/* The weapon or the cause. Same angled chip as the OFF badge. */
+.kill .c {
+    flex: 0 0 auto;
+
+    font-size: calc(var(--funit) * 0.5);
+    font-weight: 700;
+    letter-spacing: .1em;
+
+    padding: calc(var(--funit) * 0.14) calc(var(--funit) * 0.34);
+    color: #0b0b0d;
+    background: rgba(255, 255, 255, .82);
+    text-shadow: none;
+    clip-path: polygon(0 0, 100% 0, 100% 68%, 78% 100%, 0 100%);
+}
+
+/* ── Icons style ────────────────────────────────────────────────────────
+   The weapon's own picture from ox_inventory, or a drawn vector for the
+   deaths that have no picture. No tile and no plate behind it — the icon
+   sits on the same text shadow the names do, so the row stays a HUD rather
+   than turning into a strip of buttons. */
+
+.kill .ic {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: calc(var(--funit) * 2.1);
+    height: calc(var(--funit) * 1.35);
+}
+
+.kill .ic img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+
+    /* Item art is drawn for a bright inventory panel; over the world it needs
+       its own shadow to hold an edge, and a little lift to stay readable
+       against a light sky. */
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .95)) brightness(1.12);
+}
+
+/* Filled silhouettes, not outlines — that is what lets them sit next to the
+   rendered weapon art as one set. Filled shapes also survive being this
+   small, where a 1.8px stroke would break up. */
+.kill .ic svg {
+    width: calc(var(--funit) * 1.5);
+    height: calc(var(--funit) * 1.5);
+
+    /* One colour for every drawn cause. They are the only vector marks in the
+       row, so a single strong hue reads as "this is the cause" — tinting them
+       per kind instead just made the feed look like it had a legend. */
+    color: var(--glyph);
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .95));
+}
+
+/* SELF and TK have no picture, so in this style they stay as small words
+   beside the icon instead of being folded into a chip's text. */
+.kill .mk {
+    flex: 0 0 auto;
+
+    font-size: calc(var(--funit) * 0.46);
+    font-weight: 700;
+    letter-spacing: .1em;
+
+    padding: calc(var(--funit) * 0.1) calc(var(--funit) * 0.26);
+    color: #0b0b0d;
+    text-shadow: none;
+    clip-path: polygon(0 0, 100% 0, 100% 66%, 76% 100%, 0 100%);
+}
+
+.kill .mk.self {
+    background: var(--bad);
+    color: #fff;
+}
+
+.kill .mk.tk {
+    background: var(--warn);
+}
+
+/* Nobody killed them — the world did. Hollow chip, so it never reads as a
+   scoring kill at a glance. */
+.kill.environment .c {
+    color: #fff;
+    background: rgba(0, 0, 0, .45);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35);
+}
+
+.kill.suicide .c {
+    color: #fff;
+    background: var(--bad);
+}
+
+/* A teammate did it. Amber is the same warning tone the health bar uses. */
+.kill.teamkill .c {
+    background: var(--warn);
+}
+
+/* Your own row, in either seat. Bright enough to catch in the corner of the
+   eye without a panel or a background to carry it. */
+.kill.me .k,
+.kill.me .v {
+    text-shadow: 0 0 calc(var(--funit) * 0.7) rgba(255, 255, 255, .4), 0 1px 3px rgba(0, 0, 0, .95);
+}
+
+.kill.me .c {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .9);
+}
+
+.kill.me.environment .c {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35), 0 0 0 1px rgba(255, 255, 255, .9);
+}
+
+/* ══ Round furniture ═════════════════════════════════════════════════════
+   The countdown, the announcement banner and the results board. All three
+   belong to everybody in the event rather than to whoever has the panel
+   open, so they live outside it and take no pointer events.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Dead centre of the screen. Everyone is frozen through the countdown, so
+   nothing is being covered that anybody needs — and centred is where the eye
+   already is when it is waiting to be told to go. */
+.roundcount {
+    position: absolute;
+    inset: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 120px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: #fff;
+    text-shadow: 0 4px 24px rgba(0, 0, 0, .9);
+
+    opacity: 0;
+    pointer-events: none;
+}
+
+.roundcount.beat {
+    animation: count-beat .9s ease-out;
+}
+
+/* Big and fading rather than static: a number that only changes is easy to
+   miss in a firefight. */
+@keyframes count-beat {
+    0%   { opacity: 0; transform: scale(1.4); }
+    18%  { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(.94); }
+}
+
+.roundcount.go {
+    color: #c9577a;
+}
+
+.say {
+    position: absolute;
+    top: 16%;
+    left: 0;
+    right: 0;
+    text-align: center;
+
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, .95);
+
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+    transition: opacity .2s ease-out, transform .2s ease-out;
+}
+
+.say.show {
+    opacity: 1;
+    transform: none;
+}
+
+.say b {
+    display: block;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: .04em;
+}
+
+.say i {
+    display: block;
+    margin-top: 5px;
+    font-size: 15px;
+    font-style: normal;
+    font-weight: 500;
+    color: rgba(255, 255, 255, .75);
+}
+
+/* ── The zone ───────────────────────────────────────────────────────────
+   Top centre, above the compass and out of the way of both HUD corners.
+   Small until it matters. */
+
+.zone {
+    position: absolute;
+    top: 2.5%;
+    left: 50%;
+    transform: translateX(-50%);
+
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+
+    border-radius: 999px;
+    background: rgba(6, 6, 9, .55);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, .8);
+
+    pointer-events: none;
+}
+
+.zone.show {
+    display: flex;
+}
+
+.zone-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #5ddc72;
+}
+
+/* Closing right now — the one state worth an animation. */
+.zone.closing .zone-dot {
+    background: #ff4d4d;
+    animation: zone-pulse 1s ease-in-out infinite;
+}
+
+.zone.closing {
+    color: #ffb0b0;
+}
+
+@keyframes zone-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: .35; transform: scale(.7); }
+}
+
+/* Being outside it. Deliberately the loudest thing this resource draws — it
+   is a countdown to death that the player can still do something about. */
+.zoneout {
+    position: absolute;
+    top: 8%;
+    left: 0;
+    right: 0;
+    text-align: center;
+
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: #ff4d4d;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, .95);
+
+    opacity: 0;
+    pointer-events: none;
+}
+
+.zoneout.show {
+    animation: zone-flash 1.1s ease-in-out infinite;
+}
+
+@keyframes zone-flash {
+    0%, 100% { opacity: .35; }
+    50%      { opacity: 1; }
+}
+
+.results {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    pointer-events: none;
+    background: radial-gradient(ellipse 50% 60% at 50% 50%,
+        rgba(4, 4, 7, .85) 0%, rgba(4, 4, 7, .5) 50%, rgba(4, 4, 7, 0) 80%);
+}
+
+.results.show {
+    display: flex;
+}
+
+.results-card {
+    --win: #c9577a;
+
+    position: relative;
+    width: 620px;
+    max-width: 92vw;
+    padding: 30px 36px 26px;
+
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, .08);
+    background: linear-gradient(180deg, rgba(24, 22, 27, .975), rgba(12, 12, 15, .985));
+    box-shadow: 0 34px 90px rgba(0, 0, 0, .75);
+
+    animation: modal-in .3s cubic-bezier(.2, .8, .3, 1) both;
+}
+
+/* One wash of the winning squad's colour behind the top of the card. The only
+   colour in the whole board that is not carrying data, and the only reason it
+   earns its place is that it tells you who won before you read anything. */
+.results-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 190px;
+    border-radius: 16px 16px 0 0;
+    background: radial-gradient(ellipse 70% 100% at 22% 0%,
+        var(--win-wash, rgba(201, 87, 122, .22)) 0%, transparent 70%);
+    pointer-events: none;
+}
+
+.results-card > * {
+    position: relative;
+}
+
+.results-tag {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .24em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .38);
+
+    animation: rise .4s ease-out both;
+    animation-delay: .05s;
+}
+
+.results.won .results-tag {
+    color: #ffc24d;
+}
+
+/* Everything arrives in order rather than at once. A results screen that
+   appears fully formed reads as a table; one that resolves reads as a result. */
+@keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+}
+
+.winner {
+    display: flex;
+    align-items: stretch;
+    gap: 16px;
+    margin-top: 14px;
+
+    animation: rise .45s ease-out both;
+    animation-delay: .12s;
+}
+
+/* The rail motif at its largest — the same mark that runs down a squad card
+   and sits in front of a HUD name. */
+.win-bar {
+    flex: 0 0 5px;
+    border-radius: 5px;
+    background: var(--win);
+    box-shadow: 0 0 26px var(--win-glow, rgba(201, 87, 122, .55));
+}
+
+.win-text {
+    min-width: 0;
+}
+
+.win-name {
+    font-size: 52px;
+    font-weight: 800;
+    line-height: .96;
+    letter-spacing: -.02em;
+    color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.win-sub {
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--win);
+}
+
+/* Your own result, and it leads with the number. The headline belongs to the
+   winner; this line is the one each player is looking for, so it gets its own
+   band rather than a footnote under the table. */
+.results-you {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin-top: 22px;
+    padding: 14px 18px;
+
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .07);
+    background: rgba(255, 255, 255, .035);
+
+    animation: rise .45s ease-out both;
+    animation-delay: .2s;
+}
+
+.results.won .results-you {
+    border-color: var(--mine-edge, rgba(255, 255, 255, .35));
+    background: var(--mine-soft, rgba(255, 255, 255, .08));
+}
+
+.you-place {
+    font-size: 30px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--mine, #fff);
+}
+
+.you-text {
+    font-size: 14px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, .62);
+}
+
+.results-foot {
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(255, 255, 255, .06);
+
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, .28);
+
+    animation: rise .45s ease-out both;
+    animation-delay: .55s;
+}
+
+.results-cols {
+    display: flex;
+    gap: 36px;
+    margin-top: 26px;
+
+    animation: rise .45s ease-out both;
+    animation-delay: .28s;
+}
+
+.results-cols > div {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.results-cols h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .35);
+}
+
+.results-cols h3 svg {
+    flex: 0 0 auto;
+    opacity: .7;
+}
+
+.results-cols ol {
+    list-style: none;
+    counter-reset: place;
+}
+
+/* Rows arrive one after another rather than all at once. That stagger is the
+   whole difference between a results screen and a table. */
+.results-cols li {
+    position: relative;
+    counter-increment: place;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, .05);
+
+    font-size: 14px;
+    font-weight: 500;
+    color: #e8e8ec;
+
+    opacity: 0;
+    animation: place-in .3s ease-out both;
+}
+
+@keyframes place-in {
+    from { opacity: 0; transform: translateX(-8px); }
+    to   { opacity: 1; transform: none; }
+}
+
+.results-cols li::before {
+    content: counter(place);
+    position: relative;
+    z-index: 1;
+    flex: 0 0 18px;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, .3);
+}
+
+/* First place is the only one that gets weight. A medal per row would just be
+   three colours competing. */
+.results-cols li:first-child {
+    font-weight: 600;
+}
+
+.results-cols li:first-child::before {
+    color: #c9577a;
+}
+
+.results-cols li span,
+.results-cols li em {
+    position: relative;
+    z-index: 1;
+}
+
+.results-cols li span {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.results-cols li em {
+    flex: 0 0 auto;
+    font-style: normal;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, .55);
+}
+
+/* A bar behind the row, proportional to the leader. Three numbers become a
+   shape you read without counting them. */
+.kbar {
+    position: absolute;
+    left: -6px;
+    top: 2px;
+    bottom: 2px;
+    z-index: 0;
+    border-radius: 3px;
+    pointer-events: none;
+}
+
+.results-cols li.none {
+    color: rgba(255, 255, 255, .3);
+    font-style: italic;
+    border-bottom: 0;
+}
+
+.results-cols li.none::before {
+    content: '';
+}
+
+/* ══ Layout panel ════════════════════════════════════════════════════════
+   A menu, not a HUD, so this is the one surface in the file that gets a
+   background. Pink is the ACCENT ONLY — active states, the filled part of a
+   slider, the primary button, the tab underline. Everything else is neutral,
+   because a panel where every element is the brand colour has no hierarchy
+   left to spend.
+
+   No full-screen scrim: the panel carries its own blur and shadow, so the
+   two HUDs it exists to position stay sharp behind it.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.settings {
+    --brand: #c9577a;
+    --brand-12: rgba(201, 87, 122, .12);
+    --brand-28: rgba(201, 87, 122, .28);
+    --brand-40: rgba(201, 87, 122, .4);
+
+    --ink: #e8e8ec;
+    --muted: #7a7a85;
+    --line: rgba(255, 255, 255, .07);
+
+    position: absolute;
+    inset: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    pointer-events: auto;
+    background: transparent;
+
+    font-family: Inter, 'Chakra Petch', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+    color: var(--ink);
+}
+
+.settings.hidden {
+    display: none;
+}
+
+/* The admin window. Wider and taller than the player one because it is doing a
+   different job: the player panel is a handful of choices, this is a console
+   for running a match. */
+.settings.admin .sheet {
+    width: 780px;
+    height: 88vh;
+    max-height: 900px;
+}
+
+.settings.admin .sheet-foot {
+    background: rgba(255, 255, 255, .015);
+}
+
+/* Round and Zone sit side by side. They are the two things you are working
+   with continuously, and stacking them pushed everything else off-screen. */
+.admin-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: start;
+}
+
+.admin-row .block {
+    margin-top: 10px;
+}
+
+/* Squads two abreast once there are more than a couple. */
+.admin-squads {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: start;
+}
+
+.admin-squads .block {
+    margin-top: 10px;
+    min-width: 0;
+}
+
+.sheet {
+    /* The modal and the toast are positioned against this, not the screen —
+       they belong to the panel and travel with it. */
+    position: relative;
+
+    /* Fixed, not content-sized. A panel that grows and shrinks as you move
+       between tabs makes the whole thing feel unstable, and the buttons you
+       are aiming at move under the cursor. The body scrolls instead. */
+    width: 470px;
+    height: 580px;
+    max-width: 92vw;
+    max-height: 88vh;
+
+    display: flex;
+    flex-direction: column;
+
+    border-radius: 14px;
+    border: 1px solid var(--line);
+
+    /* NO backdrop-filter. CEF has no backdrop to sample when the page itself
+       is transparent over the game, so it composites an opaque black plate
+       the size of the filter region — a big black slab behind the panel and
+       well past its edges. The surface is carried by opacity alone instead. */
+    background: linear-gradient(180deg, rgba(23, 21, 26, .97) 0%, rgba(13, 13, 16, .98) 100%);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .1);
+
+    opacity: 0;
+    transform: translateY(8px) scale(.985);
+    transition: opacity .16s ease-out, transform .16s ease-out;
+}
+
+.settings.shown .sheet {
+    opacity: 1;
+    transform: none;
+}
+
+.sheet :focus-visible {
+    outline: 2px solid var(--brand-40);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
+/* ── Head ───────────────────────────────────────────────────────────── */
+
+/* Everything that is not the scrolling body holds its own height. Without
+   this they are all fair game for the flex algorithm the moment a tab is
+   taller than the sheet. */
+.sheet-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 18px 14px;
+}
+
+.badge {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    border-radius: 8px;
+    background: var(--brand-12);
+    color: var(--brand);
+}
+
+.head-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.head-title {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.head-sub {
+    margin-top: 3px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+/* Only visible once something has actually been changed. */
+.dot-dirty {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--brand);
+    opacity: 0;
+    transition: opacity .16s ease-out;
+}
+
+.settings.dirty .dot-dirty {
+    opacity: 1;
+}
+
+.chip {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    border-radius: 999px;
+
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+
+    color: var(--muted);
+    background: rgba(255, 255, 255, .05);
+}
+
+/* Only while the panel is being fed invented squads. It has to be impossible
+   to mistake a demo roster for a real one. */
+.chip-demo {
+    display: none;
+    color: var(--warn);
+    background: rgba(255, 194, 77, .14);
+}
+
+.settings.demo .chip-demo {
+    display: inline-block;
+}
+
+/* No side padding: this used to be a direct child of the sheet, and now it
+   lives inside .sheet-body, which already pads. Keeping its own 18px indented
+   it twice and wrapped the line early. */
+.note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 0 12px;
+
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.note-ic {
+    flex: 0 0 16px;
+    margin-top: 1px;
+}
+
+/* ── Tabs ───────────────────────────────────────────────────────────── */
+
+/* Clipped, not wrapped. Normally three tabs are visible — Squads and My squad
+   swap places — but demo mode shows all four, and a wrapped tab bar would
+   drag the underline to the wrong row. */
+.tabs {
+    flex: 0 0 auto;
+    position: relative;
+    display: flex;
+    gap: 0;
+    padding: 0 18px;
+    overflow: hidden;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 11px 10px;
+
+    border: 0;
+    background: none;
+    cursor: pointer;
+
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+
+    color: var(--ink);
+    opacity: .55;
+    transition: opacity .16s ease-out;
+}
+
+.tabs button:hover,
+.tabs button.on {
+    opacity: 1;
+}
+
+/* Slides between tabs rather than jumping. */
+.tab-line {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    width: 0;
+    border-radius: 2px 2px 0 0;
+    background: var(--brand);
+    transform: translateX(0);
+    transition: transform .16s ease-out, width .16s ease-out;
+}
+
+/* Whether that HUD is switched on, without having to open the tab. */
+.tabs .state {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .22);
+    transition: background-color .16s ease-out;
+}
+
+.tabs button.live .state {
+    background: var(--brand);
+}
+
+/* ── Body ───────────────────────────────────────────────────────────── */
+
+/* min-height:0 is load-bearing, not tidiness. A flex child defaults to a
+   minimum size of its own content, so a tall Admin tab refused to shrink and
+   squashed the tab bar above it into a sliver instead of scrolling. */
+.sheet-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 18px 12px;
+}
+
+.sheet-body::-webkit-scrollbar {
+    width: 5px;
+}
+
+.sheet-body::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .14);
+}
+
+.group {
+    display: none;
+}
+
+.group.active {
+    display: block;
+}
+
+/* Hairlines between logical groups only — a rule under every row turns a
+   short form into a table. */
+.grp + .grp {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+
+/* Everything under the master switch goes with it. Faded and inert beats
+   leaving live controls under an element that is switched off. */
+.deps {
+    transition: opacity .16s ease-out;
+}
+
+.group.off .deps {
+    opacity: .35;
+    pointer-events: none;
+}
+
+.ctl {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 44px;
+}
+
+.ctl-ic {
+    flex: 0 0 20px;
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+}
+
+.ctl-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+}
+
+.ctl-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Fixed, so every control lines up down the panel regardless of type. Narrow
+   enough to leave the longest label a full line — at 186px "Show before
+   kitting" had nowhere to go. */
+.ctl-field {
+    flex: 0 0 166px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+/* Fixed width and tabular figures: the number must not shift the row while
+   a slider is being dragged. */
+.ctl-value {
+    flex: 0 0 56px;
+    text-align: right;
+
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+/* ── Row help ───────────────────────────────────────────────────────── */
+
+.help {
+    position: relative;
+    display: flex;
+    align-items: center;
+    color: rgba(255, 255, 255, .25);
+    cursor: help;
+    transition: color .16s ease-out;
+}
+
+.help:hover {
+    color: var(--muted);
+}
+
+/* Positioned from JS against the sheet, not the row — see #tip in the markup. */
+.tip {
+    position: absolute;
+    z-index: 30;
+
+    max-width: 300px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #0d0d10;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--ink);
+
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .14s ease-out;
+}
+
+.tip.show {
+    opacity: 1;
+}
+
+/* ── Segmented ──────────────────────────────────────────────────────── */
+
+.seg {
+    position: relative;
+    display: flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .05);
+}
+
+/* One indicator sliding behind the labels, not two separate buttons. */
+.seg-ind {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    border-radius: 999px;
+    background: var(--brand);
+    transition: transform .16s ease-out, width .16s ease-out;
+}
+
+.seg button {
+    position: relative;
+    z-index: 1;
+    padding: 5px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    cursor: pointer;
+
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+
+    color: var(--muted);
+    transition: color .16s ease-out;
+}
+
+.seg button:hover {
+    color: var(--ink);
+}
+
+.seg button.on {
+    color: #14060d;
+}
+
+/* ── Slider ─────────────────────────────────────────────────────────── */
+
+/* Track, fill and knob are real elements, positioned by app.js from ONE
+   expression, so the filled part always ends exactly under the knob.
+
+   The native thumb and a CSS gradient were two different systems placing two
+   different things, and they drifted apart — the fill ended nowhere near the
+   handle. The <input> is still here, invisible and on top, purely to be
+   dragged and to hold keyboard focus. */
+.slider {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 16px;
+}
+
+.slider-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 3px;
+    margin-top: -1.5px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, .12);
+    overflow: hidden;
+}
+
+.slider-fill {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--brand);
+}
+
+.slider-knob {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 0 0 var(--brand-28);
+    transition: box-shadow .16s ease-out;
+    pointer-events: none;
+}
+
+.slider:hover .slider-knob {
+    box-shadow: 0 0 0 5px var(--brand-28);
+}
+
+.slider input[type="range"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+/* Invisible, but it still needs a thumb of the right size or the draggable
+   area does not line up with the knob being drawn. */
+.slider input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+}
+
+/* ── Toggle ─────────────────────────────────────────────────────────── */
+
+.sw {
+    position: relative;
+    flex: 0 0 auto;
+    width: 38px;
+    height: 21px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+
+    /* Off is neutral grey, NOT a dim version of the on colour — a dark pink
+       track reads as "half on". */
+    background: rgba(255, 255, 255, .14);
+    transition: background-color .16s cubic-bezier(.4, 0, .2, 1);
+}
+
+.sw:hover {
+    background: rgba(255, 255, 255, .2);
+}
+
+.sw > i {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--ink);
+    transition: transform .16s cubic-bezier(.4, 0, .2, 1), background-color .16s cubic-bezier(.4, 0, .2, 1);
+}
+
+.sw.on,
+.sw.on:hover {
+    background: var(--brand);
+}
+
+.sw.on > i {
+    background: #fff;
+    transform: translateX(17px);
+}
+
+/* ── Foot ───────────────────────────────────────────────────────────── */
+
+.sheet-foot {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--line);
+}
+
+.foot-hint {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+kbd {
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    background: rgba(255, 255, 255, .05);
+
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+}
+
+.btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+
+    color: var(--ink);
+    background: rgba(255, 255, 255, .06);
+    transition: background-color .16s ease-out, color .16s ease-out;
+}
+
+.btn:hover {
+    background: rgba(255, 255, 255, .12);
+}
+
+/* Join on a full squad, Leave inside the combat lock, Return for somebody
+   offline. Without this they looked exactly like buttons that work.
+
+   The .primary and .danger variants are named explicitly: their own rules are
+   two classes deep and would otherwise outrank a bare :disabled, leaving a
+   dead button still painted pink or red. */
+.btn:disabled,
+.btn:disabled:hover,
+.btn.primary:disabled,
+.btn.primary.on:disabled,
+.btn.danger:disabled,
+.btn.danger.on:disabled {
+    opacity: .35;
+    cursor: default;
+    color: var(--muted);
+    background: rgba(255, 255, 255, .05);
+    box-shadow: none;
+}
+
+.btn.ghost {
+    color: var(--muted);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.btn.ghost:hover {
+    color: var(--ink);
+    background: rgba(255, 255, 255, .04);
+}
+
+/* Subdued until there is actually something to save. */
+.btn.primary {
+    color: var(--muted);
+    background: rgba(255, 255, 255, .06);
+}
+
+.settings.dirty .btn.primary,
+.btn.primary.on {
+    color: #14060d;
+    background: var(--brand);
+}
+
+.settings.dirty .btn.primary:hover,
+.btn.primary.on:hover {
+    background: #ff4d8e;
+}
+
+.btn.danger.on {
+    color: #fff;
+    background: #d43a3a;
+}
+
+.btn.danger.on:hover {
+    background: #e04a4a;
+}
+
+/* The footer changes with the view: Settings is the only one with something
+   to save or discard. */
+.foot-set,
+.foot-plain {
+    display: none;
+    gap: 8px;
+}
+
+.sheet[data-view="settings"] .foot-set,
+.sheet:not([data-view="settings"]) .foot-plain {
+    display: flex;
+}
+
+/* ── Views ──────────────────────────────────────────────────────────── */
+
+.view {
+    display: none;
+}
+
+.view.active {
+    display: block;
+}
+
+/* Secondary switch inside Settings — the two HUDs are a choice within one
+   view, not two more top-level destinations. */
+.subtabs {
+    display: flex;
+    padding: 2px 0 10px;
+}
+
+.subtabs .seg {
+    flex: 1 1 auto;
+}
+
+.subtabs .seg button {
+    flex: 1 1 0;
+}
+
+/* ── Squad cards ────────────────────────────────────────────────────── */
+
+.cards {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 0 4px;
+}
+
+.card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 12px;
+
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .02);
+    transition: background-color .16s ease-out, border-color .16s ease-out;
+}
+
+.card:hover {
+    background: rgba(255, 255, 255, .045);
+    border-color: rgba(255, 255, 255, .12);
+}
+
+/* An invite is the only card that is addressed to you, so it is the only one
+   that gets the accent. Everything else on this tab is a list you are
+   scanning. */
+.card.invite {
+    margin: 10px 0 2px;
+    border-color: rgba(201, 87, 122, .28);
+    background: rgba(201, 87, 122, .06);
+}
+
+.card.invite:hover {
+    border-color: rgba(201, 87, 122, .4);
+    background: rgba(201, 87, 122, .09);
+}
+
+/* The squad's colour, once, as a spine on its own card — not repeated
+   against every name inside it. */
+.card-rail {
+    flex: 0 0 3px;
+    align-self: stretch;
+    border-radius: 3px;
+    background: var(--squad, var(--muted));
+}
+
+.card-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.card-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.card-meta {
+    margin-top: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.card-lock {
+    display: flex;
+    color: var(--muted);
+}
+
+.tagx {
+    padding: 2px 7px;
+    border-radius: 999px;
+
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+
+    color: var(--muted);
+    background: rgba(255, 255, 255, .06);
+}
+
+.tagx.live {
+    color: var(--brand);
+    background: var(--brand-12);
+}
+
+.card-count {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+/* ── Roster ─────────────────────────────────────────────────────────── */
+
+.rlist {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 0;
+}
+
+.rrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 4px;
+    border-radius: 8px;
+    transition: background-color .16s ease-out;
+}
+
+.rrow:hover {
+    background: rgba(255, 255, 255, .03);
+}
+
+.rslot {
+    flex: 0 0 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+
+    color: var(--muted);
+    background: rgba(255, 255, 255, .06);
+}
+
+.rrow.ready .rslot {
+    color: #14060d;
+    background: var(--brand);
+}
+
+.rrow.down .rslot {
+    color: #fff;
+    background: #d43a3a;
+}
+
+.rname {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+}
+
+.rrow.offline .rname {
+    color: var(--muted);
+    font-style: italic;
+}
+
+.rrow.down .rname {
+    color: var(--muted);
+    text-decoration: line-through;
+}
+
+.rhp {
+    flex: 0 0 54px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, .1);
+    overflow: hidden;
+}
+
+.rhp > i {
+    display: block;
+    height: 100%;
+    background: var(--ok);
+    transition: width .3s ease-out, background-color .3s ease-out;
+}
+
+.rhp.warn > i { background: var(--warn); }
+.rhp.bad > i  { background: #d43a3a; }
+
+/* Admin rows carry a word instead of a bar: at a glance an admin wants the
+   state, not a percentage they have to interpret. */
+.rmeta {
+    flex: 0 0 62px;
+    text-align: right;
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+.quiet {
+    padding: 12px 2px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.tagx.warnx {
+    color: var(--warn);
+    background: rgba(255, 194, 77, .14);
+}
+
+.ract {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity .14s ease-out;
+}
+
+.rrow:hover .ract,
+.ract:focus-within {
+    opacity: 1;
+}
+
+.iconbtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: background-color .14s ease-out, color .14s ease-out;
+}
+
+.iconbtn:hover {
+    color: var(--ink);
+    background: rgba(255, 255, 255, .08);
+}
+
+.iconbtn.warn:hover {
+    color: #ff6b6b;
+}
+
+.iconbtn:disabled,
+.iconbtn:disabled:hover {
+    opacity: .3;
+    cursor: default;
+    color: var(--muted);
+    background: transparent;
+}
+
+/* On a card the actions are always there — a card is a thing you act on, not
+   a row you are scanning past. */
+.card .iconbtn,
+.card .ract {
+    opacity: 1;
+}
+
+/* ── Blocks, banners, empties ───────────────────────────────────────── */
+
+.banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin: 10px 0 2px;
+    padding: 10px 12px;
+
+    border-radius: 8px;
+    border: 1px solid rgba(255, 194, 77, .2);
+    background: rgba(255, 194, 77, .07);
+
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: #ffd489;
+}
+
+.banner .bi {
+    flex: 0 0 16px;
+    margin-top: 1px;
+}
+
+.empty {
+    padding: 30px 12px;
+    text-align: center;
+}
+
+.empty svg {
+    color: rgba(255, 255, 255, .16);
+}
+
+.empty p {
+    margin-top: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+/* Admin blocks. Round control, the scoreboard, each squad and the stored
+   things are four different jobs; run down one column under hairlines they
+   read as one long list, and the scoreboard in particular disappeared into
+   the squads above it. Each gets its own surface instead. */
+.block {
+    margin-top: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .02);
+    overflow: hidden;
+}
+
+.block:first-child {
+    margin-top: 4px;
+}
+
+.block-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(255, 255, 255, .025);
+}
+
+.block-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .75);
+}
+
+.block-sub {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+.block-body {
+    padding: 4px 12px 10px;
+}
+
+.block-body .actions:last-child {
+    padding-bottom: 0;
+}
+
+.sect {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 0 2px;
+
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .35);
+}
+
+.sect::after {
+    content: '';
+    flex: 1 1 auto;
+    height: 1px;
+    background: var(--line);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 0 4px;
+}
+
+.actions .btn {
+    font-size: 12px;
+    letter-spacing: .06em;
+}
+
+/* ── Modal ──────────────────────────────────────────────────────────── */
+
+.modal {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+
+    display: none;
+    align-items: center;
+    justify-content: center;
+
+    border-radius: 14px;
+    background: rgba(6, 6, 9, .72);
+}
+
+.modal.open {
+    display: flex;
+}
+
+.modal-card {
+    width: 86%;
+    padding: 18px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: #16141a;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, .6);
+
+    animation: modal-in .16s ease-out both;
+}
+
+@keyframes modal-in {
+    from { opacity: 0; transform: translateY(6px) scale(.99); }
+    to   { opacity: 1; transform: none; }
+}
+
+.modal-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.modal-text {
+    margin-top: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.5;
+    color: var(--muted);
+    white-space: pre-line;
+}
+
+.modal-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.field label {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.field input {
+    width: 100%;
+    padding: 9px 11px;
+
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .03);
+
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    outline: none;
+    transition: border-color .16s ease-out;
+}
+
+.field input:focus {
+    border-color: var(--brand-40);
+}
+
+/* Choosing a name IS the answer — these resolve on click, before the confirm
+   button below them is ever reached. */
+.picklist {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 180px;
+    overflow-y: auto;
+    margin-bottom: 4px;
+}
+
+.picklist::-webkit-scrollbar {
+    width: 5px;
+}
+
+.picklist::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .14);
+}
+
+.pick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+
+    border: 0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .04);
+    cursor: pointer;
+    text-align: left;
+
+    font-family: inherit;
+    transition: background-color .14s ease-out;
+}
+
+.pick:hover {
+    background: rgba(255, 255, 255, .1);
+}
+
+.pick-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+}
+
+.pick-sub {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+.pick-empty {
+    padding: 14px 4px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.modal-acts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+/* ── Toast ──────────────────────────────────────────────────────────── */
+
+.toast {
+    position: absolute;
+    left: 50%;
+    bottom: 68px;
+    z-index: 20;
+    transform: translate(-50%, 6px);
+
+    max-width: 88%;
+    padding: 9px 13px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #16141a;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .55);
+
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .16s ease-out, transform .16s ease-out;
+}
+
+.toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+.toast.bad {
+    border-color: rgba(212, 58, 58, .35);
+    color: #ff9a9a;
+}
+

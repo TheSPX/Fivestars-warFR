@@ -1,0 +1,252 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   FiveStars Event — admin console (/eventadmin)
+   Same Call of Duty language as the player menu (hub.css): full screen,
+   Bahnschrift caps, flat dark panels, white corner brackets on focus, white
+   primary actions, colour only where it carries meaning.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+#adminpanel {
+    --cod: "Bahnschrift SemiCondensed", "Bahnschrift", "Space Grotesk", "Segoe UI", sans-serif;
+    --ink: #f2f2f2;
+    --dim: rgba(242, 242, 242, .62);
+    --faint: rgba(242, 242, 242, .38);
+    --panel: rgba(255, 255, 255, .045);
+    --panel-hi: rgba(255, 255, 255, .085);
+    --edge: rgba(255, 255, 255, .09);
+    --warnc: #e9c46a;
+    --badc: #e06c6c;
+    background:
+        radial-gradient(120% 90% at 100% 0%, rgba(30, 32, 38, .55), transparent 60%),
+        linear-gradient(180deg, rgba(7, 8, 10, .9), rgba(7, 8, 10, .95)) !important;
+    font-family: var(--cod) !important;
+    color: var(--ink);
+}
+#adminpanel * { font-family: var(--cod) !important; letter-spacing: normal; }
+
+/* ── shell ─────────────────────────────────────────────────────────── */
+#adminpanel .sheet {
+    position: absolute !important; inset: 0 !important;
+    width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important;
+    display: grid !important; grid-template-rows: auto minmax(0, 1fr) auto;
+    border: 0 !important; border-radius: 0 !important; clip-path: none !important;
+    background: transparent !important; box-shadow: none !important; transform: none !important;
+}
+#adminpanel .sheet::before, #adminpanel .sheet::after { display: none !important; }
+
+#adminpanel .sheet-head {
+    display: flex; align-items: center; gap: 16px;
+    padding: 28px 5vw 20px !important; margin: 0 !important;
+    border: 0 !important; border-bottom: 1px solid var(--edge) !important;
+    background: none !important;
+}
+#adminpanel .sheet-head .badge {
+    width: 46px !important; height: 46px !important; border-radius: 0 !important; border: 0 !important;
+    background: url(img/logo-256.webp) center / 118% no-repeat !important; box-shadow: none !important;
+}
+#adminpanel .sheet-head .badge > * { display: none; }
+#adminpanel .head-title { font-weight: 700 !important; font-size: 22px !important; letter-spacing: .16em !important; text-transform: uppercase; color: var(--ink) !important; }
+#adminpanel .head-sub { font-weight: 600 !important; font-size: 13px !important; letter-spacing: .16em !important; text-transform: uppercase; color: var(--dim) !important; }
+#adminpanel .sheet-head .chip {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px !important;
+    border: 0 !important; border-radius: 0 !important; clip-path: none !important;
+    font-weight: 700 !important; font-size: 14px !important; letter-spacing: .12em !important; text-transform: uppercase;
+    color: var(--ink) !important; background: var(--panel) !important; box-shadow: inset 0 0 0 1px var(--edge) !important;
+}
+#adminpanel .sheet-head .chip::before { content: "PLAYERS"; color: var(--faint); }
+
+#adminpanel .sheet-body {
+    width: min(1480px, 92vw); margin: 0 auto; padding: 24px 4px 28px !important; overflow-x: hidden;
+}
+#adminpanel .sheet-body::-webkit-scrollbar { width: 6px; }
+#adminpanel .sheet-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 0; }
+
+#adminpanel .sheet-foot {
+    display: flex; align-items: center; gap: 22px;
+    padding: 16px 5vw 22px !important; border-top: 1px solid var(--edge) !important;
+    background: linear-gradient(0deg, rgba(0, 0, 0, .35), transparent) !important;
+}
+#adminpanel .foot-hint { display: flex; align-items: center; gap: 8px; font-weight: 600 !important; font-size: 13px !important; letter-spacing: .12em !important; text-transform: uppercase; color: var(--dim) !important; }
+#adminpanel kbd {
+    display: inline-grid; place-items: center; min-width: 26px; height: 24px; padding: 0 6px;
+    border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+    font-weight: 700 !important; font-size: 12px !important; color: #111 !important; background: rgba(255, 255, 255, .88) !important;
+}
+#adminpanel .foot-plain { margin-left: auto; }
+
+/* ── layout ────────────────────────────────────────────────────────── */
+#adminpanel #viewAdmin { display: flex; flex-direction: column; gap: 14px; animation: adm-in .3s ease-out both; }
+#adminpanel .admin-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+#adminpanel .admin-squads { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 14px; }
+#adminpanel .admin-row .block, #adminpanel .admin-squads .block { margin: 0 !important; }
+
+/* ── blocks ────────────────────────────────────────────────────────── */
+#adminpanel .block {
+    position: relative; margin: 0 !important; padding: 20px 22px 20px !important;
+    border: 0 !important; border-radius: 0 !important; clip-path: none !important;
+    background: var(--panel) !important; box-shadow: inset 0 0 0 1px var(--edge) !important;
+    animation: adm-rise .35s ease-out both;
+}
+#adminpanel .block::before, #adminpanel .block::after { content: none; }
+#adminpanel .block-head {
+    display: flex; align-items: baseline; gap: 14px; margin: 0 0 16px !important; padding: 0 !important;
+    border: 0 !important; background: none !important;
+}
+#adminpanel .block-name { font-weight: 700 !important; font-size: 20px !important; letter-spacing: .12em !important; text-transform: uppercase; color: var(--ink) !important; }
+#adminpanel .block-sub { margin-left: auto; font-weight: 600 !important; font-size: 13px !important; letter-spacing: .14em !important; text-transform: uppercase; color: var(--faint) !important; }
+#adminpanel .block-body { display: flex; flex-direction: column; gap: 12px; padding: 0 !important; }
+#adminpanel .block-body .actions { padding: 0 !important; }
+
+/* squad blocks carry their colour on the left edge and as the corner tag */
+#adminpanel .block.squadblock { padding-left: 26px !important; }
+#adminpanel .block.squadblock::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c);
+}
+#adminpanel .block.squadblock .block-name { display: flex; align-items: center; gap: 10px; }
+#adminpanel .block.squadblock .block-name::before { content: ""; width: 10px; height: 10px; background: var(--c); transform: rotate(45deg); }
+
+/* corner focus brackets, like the player menu */
+#adminpanel .block { --br: rgba(255, 255, 255, 0); }
+#adminpanel .block:hover { --br: rgba(255, 255, 255, .55); }
+#adminpanel .block > .block-head::after {
+    content: ""; position: absolute; inset: -1px; pointer-events: none;
+    background:
+        linear-gradient(var(--br), var(--br)) 0 0 / 14px 2px no-repeat,
+        linear-gradient(var(--br), var(--br)) 0 0 / 2px 14px no-repeat,
+        linear-gradient(var(--br), var(--br)) 100% 0 / 14px 2px no-repeat,
+        linear-gradient(var(--br), var(--br)) 100% 0 / 2px 14px no-repeat,
+        linear-gradient(var(--br), var(--br)) 0 100% / 14px 2px no-repeat,
+        linear-gradient(var(--br), var(--br)) 0 100% / 2px 14px no-repeat,
+        linear-gradient(var(--br), var(--br)) 100% 100% / 14px 2px no-repeat,
+        linear-gradient(var(--br), var(--br)) 100% 100% / 2px 14px no-repeat;
+    transition: background .15s;
+}
+
+/* ── buttons ───────────────────────────────────────────────────────── */
+#adminpanel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 !important; }
+#adminpanel .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+    height: 42px; padding: 0 18px !important; border: 0 !important; border-radius: 0 !important; clip-path: none !important;
+    font-weight: 700 !important; font-size: 14px !important; letter-spacing: .12em !important; text-transform: uppercase;
+    color: var(--ink) !important; background: var(--panel-hi) !important; box-shadow: inset 0 0 0 1px var(--edge) !important;
+    transition: background .12s, color .12s, box-shadow .12s, transform .08s;
+}
+#adminpanel .btn svg { width: 16px; height: 16px; }
+#adminpanel .btn:hover:not(:disabled) { background: #f2f2f2 !important; color: #111 !important; box-shadow: none !important; }
+#adminpanel .btn:active:not(:disabled) { transform: scale(.985); }
+#adminpanel .btn.primary { background: #f2f2f2 !important; color: #111 !important; box-shadow: none !important; }
+#adminpanel .btn.primary:hover:not(:disabled) { background: #fff !important; box-shadow: 0 0 0 3px rgba(255, 255, 255, .18) !important; }
+#adminpanel .btn.danger { background: transparent !important; color: #f1b4b4 !important; box-shadow: inset 0 0 0 1px rgba(224, 108, 108, .55) !important; }
+#adminpanel .btn.danger:hover:not(:disabled) { background: #c95353 !important; color: #fff !important; box-shadow: none !important; }
+#adminpanel .btn:disabled { opacity: .38; }
+#adminpanel .admin-row .actions .btn.primary, #adminpanel .admin-row .actions .btn.danger:first-child { height: 50px; padding: 0 28px !important; font-size: 15px !important; }
+
+#adminpanel .iconbtn {
+    display: grid; place-items: center; width: 32px; height: 32px; padding: 0 !important;
+    border: 0 !important; border-radius: 0 !important; clip-path: none !important;
+    color: var(--ink) !important; background: rgba(255, 255, 255, .07) !important; box-shadow: none !important;
+}
+#adminpanel .iconbtn:hover:not(:disabled) { background: #f2f2f2 !important; color: #111 !important; }
+#adminpanel .iconbtn.warn { color: #f1b4b4 !important; }
+#adminpanel .iconbtn.warn:hover:not(:disabled) { background: #c95353 !important; color: #fff !important; }
+#adminpanel .iconbtn:disabled { opacity: .3; }
+
+#adminpanel .quiet { margin: 0; font-weight: 500 !important; font-size: 14px !important; line-height: 1.45; color: var(--faint) !important; }
+#adminpanel .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 0; color: var(--faint); }
+#adminpanel .empty p { margin: 0; font-weight: 600; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; }
+
+/* ── member rows ───────────────────────────────────────────────────── */
+#adminpanel .rlist { display: flex; flex-direction: column; gap: 4px; margin: 0 !important; }
+#adminpanel .rrow {
+    position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 7px 10px 7px 8px !important;
+    border: 0 !important; border-radius: 0 !important;
+    background: rgba(255, 255, 255, .035) !important; box-shadow: none !important;
+}
+#adminpanel .rrow:hover { background: rgba(255, 255, 255, .07) !important; }
+#adminpanel .rslot {
+    flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 0 !important;
+    font-weight: 700 !important; font-size: 15px !important; color: #111 !important;
+    background: var(--c, #d9d9d9) !important; border: 0 !important;
+    clip-path: polygon(0 0, 100% 0, 100% 72%, 72% 100%, 0 100%);
+}
+#adminpanel .rname {
+    flex: 1; min-width: 0; display: block;
+    font-weight: 700 !important; font-size: 16px !important; letter-spacing: .05em !important; text-transform: uppercase;
+    color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#adminpanel .rrow.lead .rname { color: #f4e3a0 !important; }
+#adminpanel .rrow.hashp .rname { padding-bottom: 7px; }
+#adminpanel .rhp {
+    position: absolute !important; left: 50px; bottom: 9px; width: 180px; max-width: 35%; height: 3px !important;
+    display: block !important; padding: 0 !important; margin: 0 !important; border: 0 !important;
+    background: rgba(255, 255, 255, .12) !important; overflow: hidden;
+}
+#adminpanel .rhp::after { content: ""; position: absolute; inset: 0; background: #f2f2f2; transform-origin: 0 50%; transform: scaleX(var(--f, 0)); transition: transform .4s; }
+#adminpanel .rhp.warn::after { background: var(--warnc); }
+#adminpanel .rhp.bad::after { background: var(--badc); }
+#adminpanel .rkd { flex: none; font-weight: 600; font-size: 13px; letter-spacing: .06em; color: var(--dim); white-space: pre; }
+#adminpanel .rmeta {
+    flex: none; min-width: 64px; height: 22px; display: inline-grid; place-items: center; padding: 0 8px;
+    font-weight: 700 !important; font-size: 11.5px !important; letter-spacing: .12em !important; text-transform: uppercase;
+    color: var(--dim) !important; background: rgba(255, 255, 255, .07);
+}
+#adminpanel .ract { flex: none; display: flex; gap: 4px; opacity: .35; transition: opacity .15s; }
+#adminpanel .rrow:hover .ract { opacity: 1; }
+
+#adminpanel .rrow.ready .rmeta { color: #b9e6c5 !important; background: rgba(124, 200, 147, .14); }
+#adminpanel .rrow.down { background: rgba(224, 108, 108, .07) !important; }
+#adminpanel .rrow.down .rslot { background: #c95353 !important; color: #fff !important; }
+#adminpanel .rrow.down .rmeta { color: #f4b9b9 !important; background: rgba(224, 108, 108, .2); }
+#adminpanel .rrow.offline { opacity: .6; }
+#adminpanel .rrow.offline .rslot { background: transparent !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45); color: var(--ink) !important; clip-path: none; }
+#adminpanel .rrow.offline .rmeta { color: #f2dc9e !important; background: rgba(233, 196, 106, .14); }
+
+/* scoreboard: a compact leaderboard grid */
+#adminpanel .block:not(.squadblock) > .block-body > .rlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px; }
+#adminpanel .block:not(.squadblock) > .block-body > .rlist .rslot { background: rgba(255, 255, 255, .85) !important; }
+#adminpanel .block:not(.squadblock) > .block-body > .rlist .rrow:first-child .rslot { background: #e6c86e !important; }
+#adminpanel .block:not(.squadblock) > .block-body > .rlist .rmeta { min-width: 72px; font-size: 14px !important; color: var(--ink) !important; }
+
+/* ── cards (held inventories, uniforms) ────────────────────────────── */
+#adminpanel .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
+#adminpanel .card {
+    position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 18px !important;
+    border: 0 !important; border-radius: 0 !important; clip-path: none !important;
+    background: rgba(255, 255, 255, .035) !important; box-shadow: none !important;
+}
+#adminpanel .card-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 0 !important; background: var(--squad) !important; }
+#adminpanel .card-body { flex: 1; min-width: 0; }
+#adminpanel .card-name { display: flex; align-items: center; gap: 8px; font-weight: 700 !important; font-size: 16px !important; letter-spacing: .05em; text-transform: uppercase; }
+#adminpanel .card-meta { margin-top: 3px; font-weight: 500 !important; font-size: 13px !important; letter-spacing: .04em; color: var(--dim) !important; }
+#adminpanel .tagx {
+    display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border: 0 !important; border-radius: 0 !important;
+    font-weight: 700 !important; font-size: 10.5px !important; letter-spacing: .12em !important; text-transform: uppercase;
+}
+#adminpanel .tagx.live { color: #111 !important; background: #f2f2f2 !important; }
+#adminpanel .tagx.warnx { color: #f2dc9e !important; background: rgba(233, 196, 106, .16) !important; }
+
+/* ── modal + toast ─────────────────────────────────────────────────── */
+#adminpanel .modal { border-radius: 0 !important; background: rgba(4, 5, 6, .8) !important; }
+#adminpanel .modal-card {
+    width: min(540px, 86%) !important; padding: 28px 28px 22px !important;
+    border: 0 !important; border-radius: 0 !important; clip-path: none !important;
+    background: #131416 !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 30px 70px rgba(0, 0, 0, .7) !important;
+}
+#adminpanel .modal-card::before { content: ""; display: block; height: 3px; margin: -28px -28px 22px; background: #f2f2f2; }
+#adminpanel .modal-title { font-weight: 700 !important; font-size: 24px !important; letter-spacing: .1em !important; text-transform: uppercase; }
+#adminpanel .modal-text { font-weight: 500 !important; font-size: 15px !important; line-height: 1.5; color: var(--dim) !important; }
+#adminpanel .modal-fields input {
+    height: 44px; border: 0 !important; border-radius: 0 !important;
+    background: rgba(255, 255, 255, .06) !important; box-shadow: inset 0 -2px 0 rgba(255, 255, 255, .25) !important;
+    font-weight: 600 !important; font-size: 16px !important; color: var(--ink) !important;
+}
+#adminpanel .modal-fields input:focus { box-shadow: inset 0 -2px 0 #fff !important; outline: none; }
+#adminpanel .modal-fields label { font-weight: 700 !important; font-size: 12px !important; letter-spacing: .18em !important; text-transform: uppercase; color: var(--faint) !important; }
+#adminpanel .modal-acts .btn { min-width: 140px; }
+#adminpanel .pick, #adminpanel .pick * { border-radius: 0 !important; }
+#adminpanel .toast { border-radius: 0 !important; clip-path: none !important; font-weight: 600 !important; font-size: 14px !important; letter-spacing: .06em !important; text-transform: uppercase; }
+
+@keyframes adm-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes adm-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 1100px) { #adminpanel .admin-row { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { #adminpanel * { animation: none !important; transition: none !important; } }

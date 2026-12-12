@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>FiveStars Event</title>
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="fivestars.css">
+    <link rel="stylesheet" href="hub.css">
+    <link rel="stylesheet" href="squad.css">
+    <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+    <!-- Display only, and click-through: the HUDs below can never eat a
+         keypress or a mouse click. Focus is taken for the layout panel at the
+         bottom of this file and NOWHERE else, and only while it is open. -->
+    <div id="squad" class="squad hidden">
+        <div class="rail"></div>
+
+        <div class="body">
+            <div class="head">
+                <span class="tag" id="tag">SQUAD</span>
+                <span class="name" id="name"></span>
+                <span class="count" id="count"></span>
+            </div>
+
+            <div class="rows" id="rows"></div>
+        </div>
+    </div>
+
+    <!-- Kill feed. Same language as the squad list — no panel, text shadow
+         only — stacked in the opposite corner so the two never collide. -->
+    <div id="feed" class="feed right"></div>
+
+    <!-- Round furniture: a countdown, a banner and a results board. All three
+         are display only and sit outside the panel, because they are for
+         everybody in the event, not just whoever has the panel open. -->
+    <!-- NOT id="count": the squad list header already owns that, and the
+         countdown was writing its number into the roster's member counter. -->
+    <div id="roundCount" class="roundcount"></div>
+    <div id="say" class="say"><b id="sayText"></b><i id="saySub"></i></div>
+
+    <!-- The zone, on screen. Where the circle is in its life, and the one
+         thing that matters more than any of it: whether you are outside. -->
+    <div id="zone" class="zone">
+        <span class="zone-dot"></span>
+        <span class="zone-text" id="zoneText"></span>
+    </div>
+
+    <div id="zoneOut" class="zoneout">Outside the zone</div>
+
+    <div id="results" class="results">
+        <div class="results-card" id="resultsCard">
+            <span class="results-tag" id="resultsTag">Round over</span>
+
+            <!-- The winner gets the weight: a bar in their colour, the name at
+                 the size of a headline, and what they actually did under it. -->
+            <div class="winner">
+                <span class="win-bar"></span>
+
+                <div class="win-text">
+                    <h2 class="win-name" id="resultsWin"></h2>
+                    <p class="win-sub" id="winSub"></p>
+                </div>
+            </div>
+
+            <!-- Your own result. The headline belongs to the winner; this line
+                 is the one each player is actually looking for. -->
+            <div class="results-you" id="resultsYou">
+                <span class="you-place" id="youPlace"></span>
+                <span class="you-text" id="youText"></span>
+            </div>
+
+            <div class="results-cols">
+                <div><h3>Squads</h3><ol id="resultsSquads"></ol></div>
+                <div><h3>Most kills</h3><ol id="resultsKills"></ol></div>
+            </div>
+
+            <div class="results-foot" id="resultsFoot"></div>
+        </div>
+    </div>
+
+    <!-- The layout panel. The ONE part of this page that takes focus, and only
+         while it is open — everything above stays click-through. The controls
+         are generated in app.js from a schema so a new setting is one line
+         there rather than a block of markup here. -->
+    <div id="settings" class="settings hidden">
+        <div class="sheet" role="dialog" aria-modal="true" aria-label="HUD layout">
+            <header class="sheet-head">
+                <span class="badge" id="headBadge"></span>
+
+                <div class="head-text">
+                    <h1 class="head-title">FiveStars Event</h1>
+                    <p class="head-sub">HUD layout</p>
+                </div>
+
+                <span class="dot-dirty" id="dirtyDot" title="Unsaved changes"></span>
+                <span class="chip chip-demo">Demo</span>
+                <span class="chip">v1</span>
+            </header>
+
+            <nav class="tabs" id="tabs">
+                <span class="tab-line" id="tabLine"></span>
+            </nav>
+
+            <div class="sheet-body" id="sheetBody">
+                <div class="view" id="viewSquads"></div>
+                <div class="view" id="viewSquad"></div>
+
+                <div class="view" id="viewSettings">
+                    <p class="note">
+                        <span class="note-ic" id="noteIcon"></span>
+                        Yours alone — saved on this machine, never sent to the server.
+                    </p>
+
+                    <div class="subtabs" id="subtabs"></div>
+                    <div id="settingsGroups"></div>
+                </div>
+            </div>
+
+            <footer class="sheet-foot">
+                <span class="foot-hint"><kbd>Esc</kbd> to <span id="escVerb">close</span></span>
+
+                <span class="foot-set">
+                    <button type="button" class="btn ghost" id="btnReset">Defaults</button>
+                    <button type="button" class="btn" id="btnCancel">Cancel</button>
+                    <button type="button" class="btn primary" id="btnSave">Save</button>
+                </span>
+
+                <span class="foot-plain">
+                    <button type="button" class="btn" id="btnClose">Close</button>
+                </span>
+            </footer>
+
+            <!-- Forms and confirmations live inside the sheet, not as a second
+                 window: one surface, one focus, nothing to lose behind. -->
+            <div class="modal" id="modal">
+                <div class="modal-card">
+                    <h2 class="modal-title" id="modalTitle"></h2>
+                    <p class="modal-text" id="modalText"></p>
+                    <div class="modal-fields" id="modalFields"></div>
+                    <div class="modal-acts">
+                        <button type="button" class="btn" id="modalNo">Cancel</button>
+                        <button type="button" class="btn primary on" id="modalYes">Confirm</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="toast" id="toast"></div>
+
+            <!-- One shared tooltip, a child of the sheet rather than of the
+                 row. A tooltip inside .sheet-body is clipped by its scrolling,
+                 which hid it entirely for the first row on screen. -->
+            <div class="tip" id="tip"></div>
+        </div>
+    </div>
+
+    <!-- Admin control. Its own window, not a tab: it had outgrown sharing a
+         panel with the player-facing one, and the two are used at completely
+         different moments by completely different people. -->
+    <div id="adminpanel" class="settings admin hidden">
+        <div class="sheet" role="dialog" aria-modal="true" aria-label="Event admin">
+            <header class="sheet-head">
+                <span class="badge"><span id="adminBadge"></span></span>
+
+                <div class="head-text">
+                    <h1 class="head-title">Event Admin</h1>
+                    <p class="head-sub" id="adminSub">Control</p>
+                </div>
+
+                <span class="chip" id="adminChip">—</span>
+            </header>
+
+            <div class="sheet-body" id="adminBody">
+                <div class="view active" id="viewAdmin"></div>
+            </div>
+
+            <footer class="sheet-foot">
+                <span class="foot-hint"><kbd>Esc</kbd> to close</span>
+                <span class="foot-plain">
+                    <button type="button" class="btn" id="btnAdminClose">Close</button>
+                </span>
+            </footer>
+
+            <div class="modal" id="adminModal">
+                <div class="modal-card">
+                    <h2 class="modal-title" id="adminModalTitle"></h2>
+                    <p class="modal-text" id="adminModalText"></p>
+                    <div class="modal-fields" id="adminModalFields"></div>
+                    <div class="modal-acts">
+                        <button type="button" class="btn" id="adminModalNo">Cancel</button>
+                        <button type="button" class="btn primary on" id="adminModalYes">Confirm</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="toast" id="adminToast"></div>
+        </div>
+    </div>
+
+    <script src="squad.js"></script>
+    <script src="admindemo.js"></script>
+    <script src="hub.js"></script>
+    <script src="app.js"></script>
+    <script src="fx.js"></script>
+</body>
+</html>
