@@ -3472,21 +3472,28 @@
         // and the segmented indicator both need real widths, and everything
         // reads as 0 while the panel is display:none.
         requestAnimationFrame(function () {
-            // Tabs FIRST: refreshAll measures the segmented pills, and it can
-            // only do that once paintTabs has decided which view is visible.
-            paintTabs();
-            refreshAll();
-
-            baseline = snapshot();
-            markDirty();
-
+            // A failure while measuring must never leave the panel invisible with the cursor captured:
+            // show it first, log whatever went wrong (F8 console), then carry on.
             settingsEl.classList.add('shown');
+
+            try {
+                // Tabs FIRST: refreshAll measures the segmented pills, and it can
+                // only do that once paintTabs has decided which view is visible.
+                paintTabs();
+                refreshAll();
+
+                baseline = snapshot();
+                markDirty();
+            } catch (err) {
+                console.error('[Fivestars_war] panel paint failed:', err && err.stack || err);
+            }
+
             post('uiPreview', { on: view === 'settings' });
 
             // Always, even when opening straight onto Settings: the tab bar
             // has to know whether you are in a squad before it can decide
             // which of Squads / My squad to show.
-            refreshHub();
+            try { refreshHub(); } catch (err2) { console.error('[Fivestars_war] hub refresh failed:', err2 && err2.stack || err2); }
         });
     }
 
@@ -3648,7 +3655,13 @@
 
             if (built) refreshAll();
         } else if (message.action === 'settings') {
-            openSettings(message.data, message.view);
+            try {
+                openSettings(message.data, message.view);
+            } catch (err) {
+                console.error('[Fivestars_war] openSettings failed:', err && err.stack || err);
+                settingsEl.classList.remove('hidden');
+                settingsEl.classList.add('shown');
+            }
         } else if (message.action === 'settings:close') {
             closeSettings();
         } else if (message.action === 'admin:open') {

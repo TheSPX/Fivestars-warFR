@@ -28,9 +28,9 @@ server_scripts {
 
 ui_page 'web/index.html'
 
--- Page-to-game requests are only accepted for callbacks this resource registered (defence against forged
--- NUI posts from the browser console / a cheat menu). Needs FiveM build 9549+.
-nui_callback_strict_mode 'true'
+-- nui_callback_strict_mode is deliberately NOT set: this resource's folder name has capital letters
+-- (Fivestars_war) and the NUI frame's host is lower-cased, so strict mode rejects every panel request and
+-- /event opens blank with the cursor stuck. Leave it off unless the folder is renamed to all lower-case.
 
 files {
     'web/index.html',
