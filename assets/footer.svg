@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 130" width="900" height="130" role="img"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a0610"/><stop offset="1" stop-color="#1b0a22"/></linearGradient>
+<linearGradient id="pg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2e88"/><stop offset="1" stop-color="#9d4dff"/></linearGradient>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<style>.s0{fill:#ff2e88;transform-box:fill-box;transform-origin:center;animation:wave 2.5s ease-in-out infinite;animation-delay:0.0s}.s1{fill:#ff2e88;transform-box:fill-box;transform-origin:center;animation:wave 2.5s ease-in-out infinite;animation-delay:0.2s}.s2{fill:#ff2e88;transform-box:fill-box;transform-origin:center;animation:wave 2.5s ease-in-out infinite;animation-delay:0.4s}.s3{fill:#ff2e88;transform-box:fill-box;transform-origin:center;animation:wave 2.5s ease-in-out infinite;animation-delay:0.6s}.s4{fill:#ff2e88;transform-box:fill-box;transform-origin:center;animation:wave 2.5s ease-in-out infinite;animation-delay:0.8s}@keyframes wave{0%,100%{transform:translateY(0) scale(1);opacity:.6}50%{transform:translateY(-8px) scale(1.25);opacity:1}}
+.sh{animation:sh 4s linear infinite}@keyframes sh{from{transform:translateX(-200px)}to{transform:translateX(1100px)}}</style>
+<rect width="900" height="130" rx="14" fill="url(#bg)"/>
+<polygon class="s0" points="330.0,25.0 333.7,34.9 344.3,35.4 336.0,41.9 338.8,52.1 330.0,46.3 321.2,52.1 324.0,41.9 315.7,35.4 326.3,34.9"/><polygon class="s1" points="390.0,25.0 393.7,34.9 404.3,35.4 396.0,41.9 398.8,52.1 390.0,46.3 381.2,52.1 384.0,41.9 375.7,35.4 386.3,34.9"/><polygon class="s2" points="450.0,25.0 453.7,34.9 464.3,35.4 456.0,41.9 458.8,52.1 450.0,46.3 441.2,52.1 444.0,41.9 435.7,35.4 446.3,34.9"/><polygon class="s3" points="510.0,25.0 513.7,34.9 524.3,35.4 516.0,41.9 518.8,52.1 510.0,46.3 501.2,52.1 504.0,41.9 495.7,35.4 506.3,34.9"/><polygon class="s4" points="570.0,25.0 573.7,34.9 584.3,35.4 576.0,41.9 578.8,52.1 570.0,46.3 561.2,52.1 564.0,41.9 555.7,35.4 566.3,34.9"/>
+<text x="450" y="92" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="26" letter-spacing="8" fill="url(#pg)">LAST SQUAD STANDING</text>
+<text x="450" y="114" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="11" letter-spacing="4" fill="#8c7f99">FIVESTARS ROLEPLAY</text>
+<rect class="sh" x="0" y="0" width="60" height="130" fill="#fff" opacity=".04" transform="skewX(-20)"/>
+</svg>

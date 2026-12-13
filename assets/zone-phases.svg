@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" role="img"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a0610"/><stop offset="1" stop-color="#1b0a22"/></linearGradient>
+<linearGradient id="pg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2e88"/><stop offset="1" stop-color="#9d4dff"/></linearGradient>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<style>.b0{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:0.00s}
+.b1{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:0.18s}
+.b2{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:0.36s}
+.b3{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:0.54s}
+.b4{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:0.72s}
+.b5{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:0.90s}
+.b6{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:1.08s}
+.b7{transform-box:fill-box;transform-origin:bottom center;animation:g 10s ease-out infinite;animation-delay:1.26s}
+
+@keyframes g{0%,6%{transform:scaleY(0)}30%,88%{transform:scaleY(1)}100%{transform:scaleY(1);opacity:.0}}
+.bm{animation:bm 10s linear infinite}@keyframes bm{0%{transform:translateX(0)}100%{transform:translateX(780px)}}
+</style>
+<rect width="900" height="330" rx="14" fill="url(#bg)"/>
+<text x="30" y="34" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" letter-spacing="4" fill="#ff2e88">THE CIRCLE  -  ONE HOUR, EIGHT PHASES (1500 M ARENA)</text>
+<path d="M40 250H870" stroke="#4a3d57" stroke-width="2"/>
+<rect class="b0" x="60" y="60" width="62" height="190" rx="3" fill="url(#pg)" fill-opacity="0.38"/>
+<text x="91" y="52" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">1050 m</text>
+<text x="91" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 1</text>
+<text x="91" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-30%</text>
+<text x="91" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(126,40,60)">1 dmg/s</text><rect class="b1" x="162" y="115" width="62" height="135" rx="3" fill="url(#pg)" fill-opacity="0.41"/>
+<text x="193" y="107" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">745 m</text>
+<text x="193" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 2</text>
+<text x="193" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-29%</text>
+<text x="193" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(133,40,60)">2 dmg/s</text><rect class="b2" x="264" y="157" width="62" height="93" rx="3" fill="url(#pg)" fill-opacity="0.45"/>
+<text x="295" y="149" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">515 m</text>
+<text x="295" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 3</text>
+<text x="295" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-31%</text>
+<text x="295" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(140,40,60)">3 dmg/s</text><rect class="b3" x="366" y="188" width="62" height="62" rx="3" fill="url(#pg)" fill-opacity="0.51"/>
+<text x="397" y="180" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">345 m</text>
+<text x="397" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 4</text>
+<text x="397" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-33%</text>
+<text x="397" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(153,40,60)">5 dmg/s</text><rect class="b4" x="468" y="211" width="62" height="39" rx="3" fill="url(#pg)" fill-opacity="0.61"/>
+<text x="499" y="203" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">217 m</text>
+<text x="499" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 5</text>
+<text x="499" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-37%</text>
+<text x="499" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(174,40,60)">8 dmg/s</text><rect class="b5" x="570" y="228" width="62" height="22" rx="3" fill="url(#pg)" fill-opacity="0.71"/>
+<text x="601" y="220" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">119 m</text>
+<text x="601" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 6</text>
+<text x="601" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-45%</text>
+<text x="601" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(194,40,60)">11 dmg/s</text><rect class="b6" x="672" y="240" width="62" height="10" rx="3" fill="url(#pg)" fill-opacity="0.84"/>
+<text x="703" y="232" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">55 m</text>
+<text x="703" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 7</text>
+<text x="703" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-54%</text>
+<text x="703" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(221,40,60)">15 dmg/s</text><rect class="b7" x="774" y="244" width="62" height="6" rx="3" fill="url(#pg)" fill-opacity="1.00"/>
+<text x="805" y="236" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" font-weight="700" fill="#f4eef8">14 m</text>
+<text x="805" y="272" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="800" fill="#f4eef8">PHASE 8</text>
+<text x="805" y="288" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="#8c7f99">-75%</text>
+<text x="805" y="304" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="10" fill="rgb(255,40,60)">20 dmg/s</text>
+<g class="bm"><rect x="50" y="48" width="2" height="202" fill="#e11d2e" opacity=".7"/></g>
+</svg>

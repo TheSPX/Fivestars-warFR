@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" role="img"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a0610"/><stop offset="1" stop-color="#1b0a22"/></linearGradient>
+<linearGradient id="pg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2e88"/><stop offset="1" stop-color="#9d4dff"/></linearGradient>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<style>@keyframes r0{0%,6%{opacity:0;transform:translateX(60px)}10%,88%{opacity:1;transform:translateX(0)}95%,100%{opacity:0;transform:translateX(0)}}.r0{opacity:0;animation:r0 14s ease-out infinite}
+@keyframes r1{0%,19%{opacity:0;transform:translateX(60px)}23%,88%{opacity:1;transform:translateX(0)}95%,100%{opacity:0;transform:translateX(0)}}.r1{opacity:0;animation:r1 14s ease-out infinite}
+@keyframes r2{0%,32%{opacity:0;transform:translateX(60px)}36%,88%{opacity:1;transform:translateX(0)}95%,100%{opacity:0;transform:translateX(0)}}.r2{opacity:0;animation:r2 14s ease-out infinite}
+@keyframes r3{0%,45%{opacity:0;transform:translateX(60px)}49%,88%{opacity:1;transform:translateX(0)}95%,100%{opacity:0;transform:translateX(0)}}.r3{opacity:0;animation:r3 14s ease-out infinite}
+@keyframes r4{0%,58%{opacity:0;transform:translateX(60px)}62%,88%{opacity:1;transform:translateX(0)}95%,100%{opacity:0;transform:translateX(0)}}.r4{opacity:0;animation:r4 14s ease-out infinite}
+
+.pl{animation:blink 1.4s steps(2) infinite}@keyframes blink{50%{opacity:.2}}</style>
+<rect width="900" height="300" rx="14" fill="url(#bg)"/>
+<text x="30" y="36" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" letter-spacing="4" fill="#ff2e88">KILL FEED</text>
+<circle class="pl" cx="142" cy="31" r="4" fill="#e11d2e"/>
+<g transform="translate(-220 14)"><g class="r0" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="16" letter-spacing="1">
+<text x="720" y="64" text-anchor="end" fill="#ff5a8a">MIKE LOWREY</text>
+<g transform="translate(736 47)"><path d="M0 0H96L88 24H0Z" fill="#3a2d47" opacity=".9"/>
+<text x="10" y="17" font-size="11" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" fill="#fff">PISTOL MK2</text></g>
+<text x="846" y="64" fill="#f4eef8" opacity=".8">JOHN SHAFT</text>
+<path d="M844 58h112" stroke="#f4eef8" stroke-opacity=".7" stroke-width="1.5"/></g><g class="r1" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="16" letter-spacing="1">
+<text x="720" y="104" text-anchor="end" fill="#5ad1ff">ANNA HALE</text>
+<g transform="translate(736 87)"><path d="M0 0H71L63 24H0Z" fill="#3a2d47" opacity=".9"/>
+<text x="10" y="17" font-size="11" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" fill="#fff">CARBINE</text></g>
+<text x="821" y="104" fill="#f4eef8" opacity=".8">LEE PARK</text>
+<path d="M819 98h90" stroke="#f4eef8" stroke-opacity=".7" stroke-width="1.5"/></g><g class="r2" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="16" letter-spacing="1">
+<text x="720" y="144" text-anchor="end" fill="#ffc247">DALE OWEN</text>
+<g transform="translate(736 127)"><path d="M0 0H112L104 24H0Z" fill="#ffc247" opacity=".9"/>
+<text x="10" y="17" font-size="11" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" fill="#1a1020">UNARMED - TK</text></g>
+<text x="862" y="144" fill="#f4eef8" opacity=".8">CHRIS BELL</text>
+<path d="M860 138h112" stroke="#f4eef8" stroke-opacity=".7" stroke-width="1.5"/></g><g class="r3" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="16" letter-spacing="1">
+<text x="720" y="184" text-anchor="end" fill=""></text>
+<g transform="translate(736 167)"><path d="M0 0H71L63 24H0Z" fill="#3a2d47" fill-opacity=".6"/>
+<text x="10" y="17" font-size="11" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" fill="#fff">DROWNED</text></g>
+<text x="821" y="184" fill="#f4eef8" opacity=".8">TOM REYES</text>
+<path d="M819 178h101" stroke="#f4eef8" stroke-opacity=".7" stroke-width="1.5"/></g><g class="r4" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="16" letter-spacing="1">
+<text x="720" y="224" text-anchor="end" fill="#e11d2e">SELF</text>
+<g transform="translate(736 207)"><path d="M0 0H71L63 24H0Z" fill="#e11d2e" opacity=".9"/>
+<text x="10" y="17" font-size="11" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" fill="#fff">GRENADE</text></g>
+<text x="821" y="224" fill="#f4eef8" opacity=".8">KAI ROSS</text>
+<path d="M819 218h90" stroke="#f4eef8" stroke-opacity=".7" stroke-width="1.5"/></g></g>
+<text x="30" y="282" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="11" letter-spacing="2" fill="#8c7f99">KILLER  -  WEAPON  -  VICTIM   (STRUCK THROUGH)</text>
+</svg>

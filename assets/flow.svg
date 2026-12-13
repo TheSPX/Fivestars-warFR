@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 190" width="900" height="190" role="img"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a0610"/><stop offset="1" stop-color="#1b0a22"/></linearGradient>
+<linearGradient id="pg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2e88"/><stop offset="1" stop-color="#9d4dff"/></linearGradient>
+<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<style>
+@keyframes n0{0%,0%{stroke:#4a3d57;fill:#150c1c}2%,14%{stroke:#ff2e88;fill:#2a0f2e}18%,100%{stroke:#4a3d57;fill:#150c1c}}.n0{animation:n0 10s linear infinite}
+@keyframes n1{0%,17%{stroke:#4a3d57;fill:#150c1c}20%,32%{stroke:#ff2e88;fill:#2a0f2e}36%,100%{stroke:#4a3d57;fill:#150c1c}}.n1{animation:n1 10s linear infinite}
+@keyframes n2{0%,35%{stroke:#4a3d57;fill:#150c1c}38%,50%{stroke:#ff2e88;fill:#2a0f2e}54%,100%{stroke:#4a3d57;fill:#150c1c}}.n2{animation:n2 10s linear infinite}
+@keyframes n3{0%,53%{stroke:#4a3d57;fill:#150c1c}56%,68%{stroke:#ff2e88;fill:#2a0f2e}72%,100%{stroke:#4a3d57;fill:#150c1c}}.n3{animation:n3 10s linear infinite}
+@keyframes n4{0%,71%{stroke:#4a3d57;fill:#150c1c}74%,86%{stroke:#ff2e88;fill:#2a0f2e}90%,100%{stroke:#4a3d57;fill:#150c1c}}.n4{animation:n4 10s linear infinite}
+
+.dot{animation:run 10s linear infinite}
+@keyframes run{0%{transform:translateX(0)}72%,100%{transform:translateX(720px)}}
+</style>
+<rect width="900" height="190" rx="14" fill="url(#bg)"/>
+<path d="M90 92H810" stroke="#4a3d57" stroke-width="3" stroke-dasharray="3 7"/>
+<g><circle class="n0" cx="90" cy="92" r="40" stroke-width="3"/>
+<text x="90" y="98" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="17" letter-spacing="1" fill="#f4eef8">/event</text>
+<text x="90" y="160" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="11" letter-spacing="2" fill="#8c7f99">RAISE A SQUAD</text></g><g><circle class="n1" cx="270" cy="92" r="40" stroke-width="3"/>
+<text x="270" y="98" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="17" letter-spacing="1" fill="#f4eef8">JOIN</text>
+<text x="270" y="160" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="11" letter-spacing="2" fill="#8c7f99">OUTFIT + VAULT</text></g><g><circle class="n2" cx="450" cy="92" r="40" stroke-width="3"/>
+<text x="450" y="98" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="17" letter-spacing="1" fill="#f4eef8">KIT</text>
+<text x="450" y="160" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="11" letter-spacing="2" fill="#8c7f99">FIXED LOADOUT</text></g><g><circle class="n3" cx="630" cy="92" r="40" stroke-width="3"/>
+<text x="630" y="98" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="17" letter-spacing="1" fill="#f4eef8">FIGHT</text>
+<text x="630" y="160" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="11" letter-spacing="2" fill="#8c7f99">LAST SQUAD LIVES</text></g><g><circle class="n4" cx="810" cy="92" r="40" stroke-width="3"/>
+<text x="810" y="98" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="17" letter-spacing="1" fill="#f4eef8">LEAVE</text>
+<text x="810" y="160" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="11" letter-spacing="2" fill="#8c7f99">60s RETURN</text></g>
+<g class="dot"><circle cx="90" cy="92" r="7" fill="#ff2e88" filter="url(#glow)"/></g>
+<text x="450" y="28" text-anchor="middle" font-family="'Cascadia Mono',Consolas,'SFMono-Regular',monospace" font-size="12" letter-spacing="4" fill="#ff2e88">THE LIFE OF A PLAYER</text>
+</svg>
