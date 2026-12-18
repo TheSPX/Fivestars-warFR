@@ -1588,6 +1588,7 @@ local function squadStandings()
 end
 
 local function endRound(reason)
+    if FSCTF and FSCTF.active then return FSCTF.finish(reason) end
     if not Round.active then return end
 
     Round.active = false
@@ -1795,6 +1796,9 @@ end
 ---@param member table
 ---@param squad table
 local function eliminate(member, squad)
+    -- Steal the Flag: nobody is eliminated, they respawn at their base (FSCTF is defined at the end of this file)
+    if FSCTF and FSCTF.active then return FSCTF.onDown(member, squad) end
+
     if member.eliminated then return end
 
     member.eliminated = true
@@ -2551,6 +2555,53 @@ end
 
 -- ── Callbacks ─────────────────────────────────────────────────────────────
 
+-- ── Rate limits ───────────────────────────────────────────────────────────
+-- Every player-facing callback below gets a minimum gap per player. Admin callbacks are permission-gated and
+-- left alone; getState is read by the panel on open and is cheap. State is one number per player per callback
+-- and is wiped when the player leaves, so it cannot grow.
+local RATE_MS = {
+    ['lofi_event:nearby']    = 1000,
+    ['lofi_event:resupply']  = 3000,
+    ['lofi_event:create']    = 2000,
+    ['lofi_event:join']      = 750,
+    ['lofi_event:leave']     = 750,
+    ['lofi_event:ready']     = 500,
+    ['lofi_event:disband']   = 1500,
+    ['lofi_event:kick']      = 500,
+    ['lofi_event:promote']   = 500,
+    ['lofi_event:lock']      = 500,
+    ['lofi_event:recapture'] = 1500,
+    ['lofi_event:invite']    = 750,
+}
+local RateLast = {}   -- [src] = { [callback] = GetGameTimer() }
+
+AddEventHandler('playerDropped', function() RateLast[source] = nil end)
+
+local _register = lib.callback.register
+
+lib.callback.register = function(name, fn)
+    local gap = RATE_MS[name]
+
+    if not gap then return _register(name, fn) end
+
+    return _register(name, function(source, ...)
+        local now = GetGameTimer()
+        local mine = RateLast[source]
+
+        if not mine then mine = {}; RateLast[source] = mine end
+
+        if mine[name] and now - mine[name] < gap then
+            if name == 'lofi_event:nearby' then return {} end
+
+            return { ok = false, message = 'Slow down.' }
+        end
+
+        mine[name] = now
+
+        return fn(source, ...)
+    end)
+end
+
 lib.callback.register('lofi_event:getState', function(source)
     local Player = getPlayer(source)
     if not Player then return end
@@ -3166,10 +3217,27 @@ lib.callback.register('lofi_event:resupply', function(source, targetCid)
 
     if #targets == 0 then return { ok = false, message = 'Nobody in the squad is ready yet.' } end
 
-    for i = 1, #targets do
-        exports.ox_inventory:ClearInventory(targets[i].src)
-        giveLoadout(targets[i].src)
-        notify(targets[i].src, 'success', 'Resupplied.', 'Event')
+    -- One resupply per squad at a time: ClearInventory + giveLoadout yield, and two overlapping runs on the
+    -- same player interleave a clear with a half-finished give.
+    if squad.resupplying then return { ok = false, message = 'A resupply is already running.' } end
+    squad.resupplying = true
+
+    local okRun, runErr = pcall(function()
+        for i = 1, #targets do
+            -- the member may have left or dropped while an earlier one was being kitted
+            if targets[i].src and targets[i].ready then
+                exports.ox_inventory:ClearInventory(targets[i].src)
+                giveLoadout(targets[i].src)
+                notify(targets[i].src, 'success', 'Resupplied.', 'Event')
+            end
+        end
+    end)
+
+    squad.resupplying = nil
+
+    if not okRun then
+        print(('[%s] resupply failed: %s'):format(RESOURCE, tostring(runErr)))
+        return { ok = false, message = 'Resupply failed. Tell an admin.' }
     end
 
     log('resupply', squad.name, cid, squad.members[cid].name, ('%d member(s)'):format(#targets))
@@ -3674,6 +3742,7 @@ lib.callback.register('lofi_event:admin:list', function(source)
         },
         scores = killTable(),
         zone = zoneView(),
+        ctf = FSCTF and FSCTF.view() or nil,
     }
 end)
 
@@ -5547,3 +5616,978 @@ CreateThread(function()
     end
 end)
 
+-- ══════════════════════════════════════════════════════════════════════════
+--  STEAL THE FLAG  (Config.CTF)
+--
+--  Every squad gets a base with a flag. Steal an enemy flag, carry it back to YOUR flag while your own flag is
+--  home, and the squad scores. Most captures when the clock runs out wins. Death is not final: you respawn at
+--  your own base, on the spawn point furthest from the enemy, and a flag you carried drops where you fell.
+--
+--  Everything is decided here from positions the server reads itself; the client only draws.
+--  This file sits at the Lua local limit, so the whole mode lives on the global table FSCTF — no top-level locals.
+-- ══════════════════════════════════════════════════════════════════════════
+FSCTF = FSCTF or {}
+FSCTF.active, FSCTF.live = false, false
+FSCTF.flags, FSCTF.scores, FSCTF.watch = {}, {}, {}
+FSCTF.sig, FSCTF.token = '', 0
+FSCTF.endsAt = 0
+
+-- Options an admin changes from the panel override Config.CTF until the resource restarts (and are saved to ctf_setup.json).
+FSCTF.opts = {}
+FSCTF.setup = {}          -- [squad name] = { flag = {x,y,z}, spawns = { {x,y,z,w}, ... } }
+FSCTF.FILE = 'ctf_setup.json'
+FSCTF.CFGMT = { __index = function(_, k)
+    local o = FSCTF.opts[k]
+    if o ~= nil then return o end
+    return (Config.CTF or {})[k]
+end }
+
+function FSCTF.cfg() return setmetatable({}, FSCTF.CFGMT) end
+
+function FSCTF.load()
+    local raw = LoadResourceFile(RESOURCE, FSCTF.FILE)
+    local ok, data = pcall(json.decode, raw or '{}')
+
+    if ok and type(data) == 'table' then
+        FSCTF.opts = type(data.opts) == 'table' and data.opts or {}
+        FSCTF.setup = type(data.setup) == 'table' and data.setup or {}
+    end
+end
+
+function FSCTF.save()
+    SaveResourceFile(RESOURCE, FSCTF.FILE, json.encode({ opts = FSCTF.opts, setup = FSCTF.setup }, { indent = true }), -1)
+end
+
+FSCTF.load()
+
+---Every kitted member with a connection: fn(member, squad, cid).
+function FSCTF.each(fn)
+    for _, squad in pairs(Squads) do
+        for cid, member in pairs(squad.members) do
+            if member.src and member.ready then fn(member, squad, cid) end
+        end
+    end
+end
+
+function FSCTF.send(event, payload)
+    local sent = {}
+
+    FSCTF.each(function(m) sent[m.src] = true; TriggerClientEvent(event, m.src, payload) end)
+
+    for src in pairs(FSCTF.watch) do
+        if not sent[src] then
+            if GetPlayerName(src) then TriggerClientEvent(event, src, payload) else FSCTF.watch[src] = nil end
+        end
+    end
+end
+
+---Horizontal distance with a vertical allowance, so a flag placed at a player's feet is still reachable.
+function FSCTF.near(a, b, r)
+    local dx, dy = a.x - b.x, a.y - b.y
+
+    return (dx * dx + dy * dy) <= r * r and math.abs(a.z - b.z) <= math.max(r, 4.0)
+end
+
+function FSCTF.countries()
+    return FSCTF.cfg().flags or {}
+end
+
+function FSCTF.countryById(id)
+    for _, ctry in ipairs(FSCTF.countries()) do
+        if ctry.id == id then return ctry end
+    end
+end
+
+---The squad's own choice if nobody else has it, otherwise the first one still free.
+function FSCTF.pickCountry(want, used)
+    local c = want and FSCTF.countryById(want)
+
+    if c and not used[c.id] then used[c.id] = true return c end
+
+    for _, ctry in ipairs(FSCTF.countries()) do
+        if not used[ctry.id] then used[ctry.id] = true return ctry end
+    end
+
+    return FSCTF.countries()[1] or { id = 'none', label = 'Flag', model = 'prop_flag_us', carryModel = 'prop_flag_us_s' }
+end
+
+function FSCTF.say(text, sub)
+    announce(text, sub)
+end
+
+-- ── what the clients see ──────────────────────────────────────────────────
+
+function FSCTF.payload(final)
+    local scores, flags = {}, {}
+
+    for sid, f in pairs(FSCTF.flags) do
+        local sc = FSCTF.scores[sid] or {}
+        local p, state, who, csid = f.pos, 'home', nil, nil
+
+        scores[#scores + 1] = { id = sid, name = f.name, hex = f.hex, caps = sc.caps or 0 }
+
+        if f.carrier then
+            local sq = squadOf(f.carrier)
+            local m = sq and sq.members[f.carrier]
+
+            state = 'carried'
+            p = (m and m.ctfPos) or f.pos
+            who = m and m.name or nil
+            csid = m and m.src or nil
+        elseif f.droppedAt then
+            state = 'dropped'
+        end
+
+        flags[#flags + 1] = {
+            id = sid, name = f.name, hex = f.hex, blip = f.blip, state = state, by = who, sid = csid,
+            model = f.model, carryModel = f.carryModel, country = f.countryLabel,
+            x = p.x, y = p.y, z = p.z, hx = f.home.x, hy = f.home.y, hz = f.home.z,
+        }
+    end
+
+    table.sort(scores, function(a, b)
+        if a.caps ~= b.caps then return a.caps > b.caps end
+        return a.name < b.name
+    end)
+
+    local left = FSCTF.live and math.max(0, FSCTF.endsAt - os.time()) or (FSCTF.cfg().duration or 900)
+
+    return { active = FSCTF.active, live = FSCTF.live, left = left, scores = scores, flags = flags, final = final or false,
+        reveal = FSCTF.cfg().revealCarrier ~= false }
+end
+
+---Sent only when something a player can see changed (state, 3 m grid for a moving carrier, score).
+function FSCTF.push(force, final)
+    local p = FSCTF.payload(final)
+    local parts = {}
+
+    for i = 1, #p.flags do
+        local f = p.flags[i]
+        parts[#parts + 1] = ('%s:%s:%d:%d'):format(f.id, f.state, math.floor(f.x / 3), math.floor(f.y / 3))
+    end
+
+    for i = 1, #p.scores do parts[#parts + 1] = p.scores[i].id .. '=' .. p.scores[i].caps end
+
+    parts[#parts + 1] = FSCTF.live and 'L' or 'W'
+
+    local sig = table.concat(parts, ',')
+
+    if not force and sig == FSCTF.sig then return end
+
+    FSCTF.sig = sig
+    FSCTF.send('lofi_event:ctf:state', p)
+end
+
+-- ── flag actions ──────────────────────────────────────────────────────────
+
+function FSCTF.memberOf(cid)
+    local sq = cid and squadOf(cid)
+
+    return sq and sq.members[cid] or nil, sq
+end
+
+function FSCTF.returnFlag(f, why)
+    if f.carrier then
+        local m = FSCTF.memberOf(f.carrier)
+        if m then
+            m.carrying = nil
+            if m.src then TriggerClientEvent('lofi_event:ctf:carry', m.src, false) end
+        end
+    end
+
+    f.carrier, f.droppedAt, f.pos = nil, nil, f.home
+
+    if why then FSCTF.say(f.name .. ' flag returned', why) end
+end
+
+function FSCTF.drop(f, at, why)
+    local m = FSCTF.memberOf(f.carrier)
+
+    if m then
+        m.carrying = nil
+        if m.src then TriggerClientEvent('lofi_event:ctf:carry', m.src, false) end
+    end
+
+    f.carrier = nil
+    f.pos = at or f.pos
+    f.droppedAt = os.time()
+
+    FSCTF.say(f.name .. ' flag dropped', why)
+end
+
+function FSCTF.pickup(member, squad, f)
+    f.carrier = member.cid
+    f.droppedAt = nil
+    member.carrying = f.sid
+
+    TriggerClientEvent('lofi_event:ctf:carry', member.src, true)
+    FSCTF.say(f.name .. ' flag stolen', ('%s (%s)'):format(member.name, squad.name))
+    log('ctf-steal', squad.name, member.cid, member.name, f.name .. ' flag')
+end
+
+function FSCTF.capture(member, squad, f)
+    local sc = FSCTF.scores[squad.id]
+
+    if not sc then return end
+
+    sc.caps = sc.caps + 1
+    sc.last = os.time()
+    member.caps = (member.caps or 0) + 1
+
+    FSCTF.returnFlag(f)
+    FSCTF.say(squad.name .. ' captured ' .. f.name .. "'s flag", ('%s  -  %d capture(s)'):format(member.name, sc.caps))
+    log('ctf-capture', squad.name, member.cid, member.name, f.name .. ' flag')
+end
+
+-- ── spawning ──────────────────────────────────────────────────────────────
+
+---The base's spawn points: the ones listed in the config, or a ring of six around the flag.
+function FSCTF.spawnsOf(base)
+    if base.spawnList then return base.spawnList end
+
+    local out = {}
+
+    if base.spawns and #base.spawns > 0 then
+        for i = 1, #base.spawns do out[i] = base.spawns[i] end
+    else
+        -- the base is ONE area: the flag in the middle, the squad spawns in a ring around it
+        local r = FSCTF.cfg().baseRadius or 8.0
+
+        for i = 0, 7 do
+            local a = i * math.pi / 4
+            out[#out + 1] = vector4(base.flag.x + math.cos(a) * r, base.flag.y + math.sin(a) * r, base.flag.z + 1.0, math.deg(a) + 180.0)
+        end
+    end
+
+    base.spawnList = out
+
+    return out
+end
+
+---Where the other squads are right now (alive, kitted, connected).
+function FSCTF.enemyPositions(mySquadId)
+    local out = {}
+
+    FSCTF.each(function(m, sq)
+        if sq.id ~= mySquadId and not m.ctfDown then
+            local ped = GetPlayerPed(m.src)
+
+            if ped and ped ~= 0 then out[#out + 1] = GetEntityCoords(ped) end
+        end
+    end)
+
+    return out
+end
+
+---A spawn point at least `safeSpawnDistance` from every enemy; if none qualifies, the one furthest from them.
+function FSCTF.pickSpawn(squad)
+    local list = FSCTF.spawnsOf(squad.ctfBase)
+    local enemies = FSCTF.enemyPositions(squad.id)
+    local safe = FSCTF.cfg().safeSpawnDistance or 100.0
+    local good, best, bestD = {}, list[1], -1.0
+
+    for i = 1, #list do
+        local p = list[i]
+        local at = vector3(p.x, p.y, p.z)
+        local minD = 1e9
+
+        for j = 1, #enemies do
+            local d = #(at - enemies[j])
+            if d < minD then minD = d end
+        end
+
+        if minD >= safe then good[#good + 1] = p end
+        if minD > bestD then best, bestD = p, minD end
+    end
+
+    if #good > 0 then return good[math.random(#good)] end
+
+    return best
+end
+
+function FSCTF.move(member, p, msg)
+    TriggerClientEvent('lofi_event:transport', member.src, { x = p.x, y = p.y, z = p.z, w = p.w or 0.0, msg = msg })
+end
+
+---Called every time the round code would have eliminated somebody. In this mode nobody is out: they respawn.
+function FSCTF.onDown(member, squad)
+    if not FSCTF.active or not member.src or member.ctfDown then return end
+
+    local cfg = FSCTF.cfg()
+    local delay = math.max(1, cfg.respawnDelay or 5)
+
+    member.ctfDown = true
+    member.deaths = member.deaths or 0
+
+    -- a carried flag falls where its carrier did
+    if member.carrying then
+        local f = FSCTF.flags[member.carrying]
+        local ped = GetPlayerPed(member.src)
+        local at = (ped and ped ~= 0) and GetEntityCoords(ped) or member.ctfPos
+
+        if f then FSCTF.drop(f, at, member.name .. ' was killed') end
+        member.carrying = nil
+    end
+
+    notify(member.src, 'inform', ('Respawning at your base in %d seconds.'):format(delay), 'Steal the Flag')
+
+    local token = FSCTF.token
+
+    SetTimeout(delay * 1000, function()
+        if token ~= FSCTF.token or not FSCTF.active or not member.src then member.ctfDown = nil return end
+        if not squad.ctfBase then member.ctfDown = nil return end
+
+        local spawn = FSCTF.pickSpawn(squad)
+
+        TriggerClientEvent('p_ambulancejob/client/death/revive', member.src)
+
+        -- let the revive land before the move, or the move is done to a ped that is still on the ground
+        SetTimeout(1500, function()
+            if token ~= FSCTF.token or not FSCTF.active or not member.src then member.ctfDown = nil return end
+
+            FSCTF.move(member, spawn, 'Respawned at your base.')
+
+            if cfg.resupplyOnRespawn ~= false then
+                pcall(function()
+                    exports.ox_inventory:ClearInventory(member.src)
+                    giveLoadout(member.src)
+                end)
+            end
+
+            -- stays flagged through the move so the health watcher does not read the old death twice
+            SetTimeout(3000, function() member.ctfDown = nil end)
+        end)
+    end)
+end
+
+-- ── the loop ──────────────────────────────────────────────────────────────
+
+function FSCTF.tick()
+    local cfg = FSCTF.cfg()
+    local now = os.time()
+    local pickR = cfg.pickupRadius or 3.0
+    local capR = cfg.captureRadius or 4.0
+
+    -- squads that no longer exist take their flag with them
+    local alive = 0
+
+    for sid, f in pairs(FSCTF.flags) do
+        local sq = Squads[sid]
+        local any = sid < 0     -- the solo test flag has no squad behind it
+
+        if sq then
+            for _, m in pairs(sq.members) do if m.ready then any = true break end end
+        end
+
+        if not any then
+            if f.carrier then FSCTF.returnFlag(f) end
+            FSCTF.flags[sid] = nil
+            FSCTF.say(f.name .. ' left the round')
+        else
+            alive = alive + 1
+        end
+    end
+
+    if alive < 2 then return FSCTF.finish('not enough squads left') end
+
+    FSCTF.each(function(member, squad)
+        local ped = GetPlayerPed(member.src)
+
+        if not ped or ped == 0 then return end
+
+        local pos = GetEntityCoords(ped)
+
+        member.ctfPos = pos
+
+        if member.ctfDown then return end
+        if not FSCTF.live then return end
+
+        local carrying = member.carrying and FSCTF.flags[member.carrying]
+
+        if carrying then
+            local own = FSCTF.flags[squad.id]
+
+            if own and FSCTF.near(pos, own.home, capR) then
+                if cfg.needOwnFlagHome == false or (not own.carrier and not own.droppedAt) then
+                    FSCTF.capture(member, squad, carrying)
+                elseif now - (member.ctfHint or 0) >= 8 then
+                    member.ctfHint = now
+                    notify(member.src, 'error', 'Your own flag has to be at home to score. Get it back first.', 'Steal the Flag')
+                end
+            end
+        elseif GetVehiclePedIsIn(ped, false) == 0 then
+            for sid, f in pairs(FSCTF.flags) do
+                if not f.carrier and FSCTF.near(pos, f.pos, pickR)
+                    and not (member.noPickFlag == sid and (member.noPickUntil or 0) > now) then
+                    if sid ~= squad.id then
+                        FSCTF.pickup(member, squad, f)
+                        break
+                    elseif f.droppedAt then
+                        FSCTF.returnFlag(f, member.name .. ' recovered it')
+                    end
+                end
+            end
+        end
+    end)
+
+    -- a carrier who left, or who is no longer playing, drops it where they last stood
+    for _, f in pairs(FSCTF.flags) do
+        if f.carrier then
+            local m = FSCTF.memberOf(f.carrier)
+
+            if not m or not m.src or not m.ready then
+                FSCTF.drop(f, m and m.ctfPos or f.pos, (m and m.name or 'The carrier') .. ' disconnected')
+            end
+        elseif f.droppedAt and now - f.droppedAt >= (cfg.flagReturnSeconds or 30) then
+            FSCTF.returnFlag(f, 'nobody picked it up')
+        end
+    end
+
+    FSCTF.push(false)
+
+    if FSCTF.live and now >= FSCTF.endsAt then FSCTF.finish('time is up') end
+end
+
+-- ── starting and finishing ────────────────────────────────────────────────
+
+function FSCTF.start(source)
+    local cfg = FSCTF.cfg()
+
+    if not cfg.enabled then return false, 'Steal the Flag is switched off in the config.' end
+    if FSCTF.active or Round.active then return false, 'A round is already running.' end
+
+    local squads = {}
+
+    for _, squad in pairs(Squads) do
+        local here = 0
+        for _, m in pairs(squad.members) do if m.src and m.ready then here = here + 1 end end
+        if here > 0 then squads[#squads + 1] = squad end
+    end
+
+    local solo = false
+
+    if #squads < 2 then
+        if #squads == 1 and Round.solo then
+            solo = true
+        else
+            return false, 'Need at least two squads with somebody kitted. To test alone, turn on solo mode (/eventsolo, or Solo in the panel) with one kitted squad.'
+        end
+    end
+
+    table.sort(squads, function(x, y) return x.id < y.id end)
+
+    -- Each squad's base is whatever the admin placed for it (panel > Steal the Flag). A squad with nothing placed
+    -- draws from Config.CTF.bases, if any are listed.
+    local pool = {}
+
+    for i, b in ipairs(cfg.bases or {}) do pool[i] = b end
+
+    for i = #pool, 2, -1 do
+        local j = math.random(i)
+        pool[i], pool[j] = pool[j], pool[i]
+    end
+
+    local bases, missing = {}, {}
+
+    for i, squad in ipairs(squads) do
+        local set = FSCTF.setup[squad.name]
+
+        if set and set.flag then
+            bases[i] = { name = squad.name .. ' base', flag = vector3(set.flag.x, set.flag.y, set.flag.z) }
+        elseif #pool > 0 then
+            bases[i] = table.remove(pool)
+        else
+            missing[#missing + 1] = squad.name
+        end
+    end
+
+    if #missing > 0 then
+        return false, ('No flag placed for: %s. Place one in /%s > Steal the Flag.'):format(table.concat(missing, ', '), Config.AdminCommand or 'eventadmin')
+    end
+
+    FSCTF.flags, FSCTF.scores, FSCTF.sig = {}, {}, ''
+    FSCTF.token = FSCTF.token + 1
+    FSCTF.active, FSCTF.live = true, false
+
+    local token = FSCTF.token
+    local count = math.max(0, cfg.countdown or 10)
+    local used = {}
+
+    for i, squad in ipairs(squads) do
+        local base = bases[i]
+        local color = Config.Colors[squad.color] or Config.Colors[1]
+        local home = vector3(base.flag.x, base.flag.y, base.flag.z)
+
+        squad.ctfBase = base
+        local ctry = FSCTF.pickCountry(FSCTF.setup[squad.name] and FSCTF.setup[squad.name].country, used)
+
+        FSCTF.flags[squad.id] = { sid = squad.id, name = squad.name, hex = color.hex, blip = color.blip,
+            home = home, pos = home, base = base.name, country = ctry.id, countryLabel = ctry.label,
+            model = ctry.model, carryModel = ctry.carryModel or ctry.model }
+        FSCTF.scores[squad.id] = { caps = 0, last = 0 }
+
+        local spawns = FSCTF.spawnsOf(base)
+        local n = 0
+
+        for _, member in pairs(squad.members) do
+            member.eliminated, member.eliminatedAt = nil, nil
+            member.kills, member.deaths, member.caps = 0, 0, 0
+            member.streak, member.bestStreak, member.multi = 0, 0, 0
+            member.lastKillAt, member.firstBlood = nil, nil
+            member.carrying, member.ctfDown, member.ctfHint = nil, nil, nil
+
+            if member.src and member.ready then
+                n = n + 1
+
+                local ped = GetPlayerPed(member.src)
+
+                if ped and ped ~= 0 then
+                    local at = GetEntityCoords(ped)
+                    member.ctfOrigin = { x = at.x, y = at.y, z = at.z, w = GetEntityHeading(ped) }
+                end
+
+                FSCTF.move(member, spawns[((n - 1) % #spawns) + 1], ('Your base: %s. Steal their flag.'):format(base.name))
+                TriggerClientEvent('lofi_event:countdown', member.src, count + 4, true)
+            end
+        end
+    end
+
+    -- Solo test: a made-up second team whose flag you can steal. Nobody defends it and it never steals back.
+    FSCTF.solo = solo
+
+    if solo then
+        local set = FSCTF.setup.__test
+        local mine = bases[1].flag
+        local home = (set and set.flag) and vector3(set.flag.x, set.flag.y, set.flag.z) or vector3(mine.x + 40.0, mine.y, mine.z)
+        local ctry = FSCTF.pickCountry(nil, used)
+
+        FSCTF.flags[-1] = { sid = -1, name = 'Test Team', hex = '#8a8f98', blip = 3, home = home, pos = home, base = 'Test flag',
+            country = ctry.id, countryLabel = ctry.label, model = ctry.model, carryModel = ctry.carryModel or ctry.model }
+        FSCTF.scores[-1] = { caps = 0, last = 0 }
+    end
+
+    -- the old round bar (squads left) means nothing here; the CTF bar replaces it
+    FSCTF.oldHud = Round.hud
+    Round.hud = function() FSCTF.push(true) end
+    Round.active, Round.soloRun, Round.started = true, false, os.time()
+    Round.fallen, Round.firstBlood = {}, nil
+
+    if source and source > 0 then FSCTF.watch[source] = true end
+
+    log('ctf-start', nil, source and cidOf(source) or nil, source and nameOf(getPlayer(source)) or nil,
+        ('%d squads'):format(#squads))
+
+    FSCTF.say('Steal the Flag', ('%d squads  -  %d minutes'):format(#squads, math.floor((cfg.duration or 900) / 60)))
+    FSCTF.push(true)
+
+    -- 4 s for the fade and the move, then the shared countdown
+    SetTimeout((count + 4) * 1000, function()
+        if token ~= FSCTF.token or not FSCTF.active then return end
+
+        FSCTF.live = true
+        FSCTF.endsAt = os.time() + (cfg.duration or 900)
+        Round.started = os.time()
+
+        FSCTF.say('GO', 'Steal their flag. Bring it home.')
+        FSCTF.push(true)
+    end)
+
+    CreateThread(function()
+        while token == FSCTF.token and FSCTF.active do
+            local ok, err = pcall(FSCTF.tick)
+
+            if not ok then print(('[%s] ctf tick failed: %s'):format(RESOURCE, tostring(err))) end
+
+            Wait(500)
+        end
+    end)
+
+    return true, ('Steal the Flag started with %d squads.'):format(#squads)
+end
+
+function FSCTF.finish(reason)
+    if not FSCTF.active then return end
+
+    local cfg = FSCTF.cfg()
+    local order = {}
+
+    for sid, f in pairs(FSCTF.flags) do
+        local sc = FSCTF.scores[sid] or { caps = 0, last = 0 }
+        if f.carrier then FSCTF.returnFlag(f) end
+        order[#order + 1] = { id = sid, name = f.name, caps = sc.caps, last = sc.last }
+    end
+
+    -- most captures; on a tie, whoever got there first
+    table.sort(order, function(a, b)
+        if a.caps ~= b.caps then return a.caps > b.caps end
+        if a.last ~= b.last then
+            if a.last == 0 then return false end
+            if b.last == 0 then return true end
+            return a.last < b.last
+        end
+        return a.name < b.name
+    end)
+
+    local top = order[1]
+    local draw = (not top) or top.caps == 0
+
+    FSCTF.active, FSCTF.live, FSCTF.solo = false, false, false
+    FSCTF.token = FSCTF.token + 1
+
+    Round.active, Round.started = false, nil
+    if FSCTF.oldHud then Round.hud = FSCTF.oldHud; FSCTF.oldHud = nil end
+
+    -- final scoreboard stays up for a while
+    local p = FSCTF.payload(true)
+    p.active, p.winner = false, (not draw) and top.name or nil
+    FSCTF.send('lofi_event:ctf:state', p)
+
+    if draw then
+        FSCTF.say('Steal the Flag is over', 'Nobody captured a flag: draw')
+    else
+        FSCTF.say(top.name .. ' win Steal the Flag', ('%d capture(s)  -  %s'):format(top.caps, reason or ''))
+    end
+
+    log('ctf-end', top and top.name or nil, nil, nil, ('%s | %s'):format(reason or '', draw and 'draw' or (top.name .. ' ' .. top.caps)))
+
+    FSCTF.each(function(member)
+        member.carrying, member.ctfDown = nil, nil
+
+        TriggerClientEvent('lofi_event:ctf:carry', member.src, false)
+        TriggerClientEvent('p_ambulancejob/client/death/revive', member.src)
+
+        if cfg.returnOnEnd ~= false and member.ctfOrigin then
+            local o = member.ctfOrigin
+            SetTimeout(1500, function()
+                if member.src then FSCTF.move(member, o, 'The round is over. Back where you were.') end
+            end)
+        end
+
+        member.ctfOrigin = nil
+    end)
+
+    for _, squad in pairs(Squads) do squad.ctfBase = nil end
+
+    FSCTF.flags, FSCTF.scores = {}, {}
+end
+
+-- ── commands ──────────────────────────────────────────────────────────────
+
+if Config.CTF and Config.CTF.enabled then
+    addAdminCommand(Config.CTF.command or 'ctfstart', {
+        help = 'Start Steal the Flag with the squads that are kitted',
+    }, function(source)
+        local ok, msg = FSCTF.start(source)
+        notify(source, ok and 'success' or 'error', msg, 'Steal the Flag')
+    end)
+
+    addAdminCommand(Config.CTF.stopCommand or 'ctfstop', {
+        help = 'Stop Steal the Flag now and score what is on the board',
+    }, function(source)
+        if not FSCTF.active then return notify(source, 'error', 'Steal the Flag is not running.', 'Steal the Flag') end
+        FSCTF.finish('stopped by an admin')
+    end)
+
+    addAdminCommand(Config.CTF.spotCommand or 'ctfspot', {
+        help = 'Print your position as a Config.CTF.bases entry to paste into config.lua',
+    }, function(source)
+        local ped = GetPlayerPed(source)
+        if not ped or ped == 0 then return end
+
+        local at = GetEntityCoords(ped)
+        local line = ("{ name = 'Spot', flag = vector3(%.2f, %.2f, %.2f) },"):format(at.x, at.y, at.z - 1.0)
+
+        print(('[%s] base spot: %s'):format(RESOURCE, line))
+        notify(source, 'inform', 'Printed in the server console: ' .. line, 'Steal the Flag')
+    end)
+end
+
+AddEventHandler('onResourceStop', function(resource)
+    if resource ~= RESOURCE or not FSCTF.active then return end
+
+    FSCTF.token = FSCTF.token + 1
+    FSCTF.send('lofi_event:ctf:state', { active = false, final = false, flags = {}, scores = {} })
+    FSCTF.send('lofi_event:ctf:carry', false)
+end)
+
+-- ── Steal the Flag: admin panel (/eventadmin > Steal the Flag) ───────────────
+-- The admin walks to a spot and presses a button; the server reads the admin's own position, so nothing a client
+-- sends can place a flag somewhere it was not standing. Placements are stored by squad name in ctf_setup.json.
+
+function FSCTF.adminPos(src)
+    local ped = GetPlayerPed(src)
+
+    if not ped or ped == 0 then return nil end
+
+    local at = GetEntityCoords(ped)
+
+    return { x = at.x, y = at.y, z = at.z - 1.0, w = GetEntityHeading(ped) }
+end
+
+function FSCTF.squadByID(id)
+    return Squads[tonumber(id) or 0]
+end
+
+function FSCTF.entry(squad)
+    local e = FSCTF.setup[squad.name]
+
+    if not e then e = { spawns = {} }; FSCTF.setup[squad.name] = e end
+    e.spawns = e.spawns or {}
+
+    return e
+end
+
+---Shows the placed flags on the admin's own screen and map, outside a round.
+function FSCTF.preview(src, on)
+    if FSCTF.active then return end
+
+    if not on then
+        TriggerClientEvent('lofi_event:ctf:state', src, { active = false, flags = {}, scores = {} })
+        return
+    end
+
+    local flags = {}
+
+    for _, squad in pairs(Squads) do
+        local e = FSCTF.setup[squad.name]
+
+        if e and e.flag then
+            local c = Config.Colors[squad.color] or Config.Colors[1]
+            local ctry = FSCTF.countryById(e.country) or FSCTF.countries()[1] or {}
+            flags[#flags + 1] = { id = squad.id, name = squad.name, hex = c.hex, blip = c.blip, state = 'home',
+                model = ctry.model, country = ctry.label,
+                x = e.flag.x, y = e.flag.y, z = e.flag.z, hx = e.flag.x, hy = e.flag.y, hz = e.flag.z }
+        end
+    end
+
+    TriggerClientEvent('lofi_event:ctf:state', src, { active = true, preview = true, live = false, left = 0, flags = flags, scores = {} })
+end
+
+function FSCTF.view()
+    local squads = {}
+
+    for _, squad in pairs(Squads) do
+        local e = FSCTF.setup[squad.name]
+        local sc = FSCTF.scores[squad.id]
+        local c = Config.Colors[squad.color] or Config.Colors[1]
+        local f = FSCTF.flags[squad.id]
+
+        squads[#squads + 1] = {
+            id = squad.id, name = squad.name, hex = c.hex,
+            flag = e and e.flag or nil,
+            country = e and e.country or nil,
+            caps = sc and sc.caps or 0,
+            state = f and (f.carrier and 'carried' or f.droppedAt and 'dropped' or 'home') or nil,
+        }
+    end
+
+    table.sort(squads, function(a, b) return a.name < b.name end)
+
+    local cfg = FSCTF.cfg()
+
+    return {
+        enabled = cfg.enabled and true or false,
+        active = FSCTF.active, live = FSCTF.live,
+        left = FSCTF.live and math.max(0, FSCTF.endsAt - os.time()) or 0,
+        squads = squads,
+        solo = Round.solo and true or false,
+        testPlaced = FSCTF.setup.__test and FSCTF.setup.__test.flag and true or false,
+        countries = (function()
+            local out = {}
+            for _, ctry in ipairs(FSCTF.countries()) do out[#out + 1] = { id = ctry.id, label = ctry.label } end
+            return out
+        end)(),
+        opts = {
+            duration = math.floor((cfg.duration or 900) / 60),
+            countdown = cfg.countdown or 10,
+            respawnDelay = cfg.respawnDelay or 5,
+            safeSpawnDistance = cfg.safeSpawnDistance or 100,
+            flagReturnSeconds = cfg.flagReturnSeconds or 30,
+            pickupRadius = cfg.pickupRadius or 3.0,
+            captureRadius = cfg.captureRadius or 4.0,
+            baseRadius = cfg.baseRadius or 8.0,
+        },
+    }
+end
+
+---nil when allowed, otherwise the reply to send back.
+function FSCTF.guard(source)
+    if not isAdmin(source) then return { ok = false, message = 'Not allowed.' } end
+    if not FSCTF.cfg().enabled then return { ok = false, message = 'Steal the Flag is switched off in the config.' } end
+end
+
+---Shared shape of the four placement callbacks: admin, round not running, squad exists.
+function FSCTF.edit(source, id, fn)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+    if FSCTF.active then return { ok = false, message = 'Wait for the round to end.' } end
+
+    local squad = FSCTF.squadByID(id)
+    if not squad then return { ok = false, message = 'No such squad.' } end
+
+    return fn(squad)
+end
+
+lib.callback.register('lofi_event:admin:ctfSetFlag', function(source, id)
+    return FSCTF.edit(source, id, function(squad)
+        local at = FSCTF.adminPos(source)
+        if not at then return { ok = false, message = 'Could not read your position.' } end
+
+        FSCTF.entry(squad).flag = { x = at.x, y = at.y, z = at.z }
+        FSCTF.save()
+        FSCTF.preview(source, true)
+
+        return { ok = true, message = ('%s flag placed here.'):format(squad.name) }
+    end)
+end)
+
+lib.callback.register('lofi_event:admin:ctfClear', function(source, id)
+    return FSCTF.edit(source, id, function(squad)
+        FSCTF.setup[squad.name] = nil
+        FSCTF.save()
+        FSCTF.preview(source, true)
+
+        return { ok = true, message = squad.name .. ': flag and spawn points removed.' }
+    end)
+end)
+
+lib.callback.register('lofi_event:admin:ctfGoto', function(source, id)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+
+    local squad = FSCTF.squadByID(id)
+    local e = squad and FSCTF.setup[squad.name]
+
+    if not e or not e.flag then return { ok = false, message = 'No flag placed for that squad yet.' } end
+
+    TriggerClientEvent('lofi_event:transport', source, { x = e.flag.x, y = e.flag.y, z = e.flag.z + 1.0, w = 0.0, msg = squad.name .. ' flag.' })
+
+    return { ok = true, message = 'Going there.' }
+end)
+
+lib.callback.register('lofi_event:admin:ctfPreview', function(source, on)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+
+    FSCTF.preview(source, on and true or false)
+
+    return { ok = true, message = on and 'Showing the placed flags.' or 'Preview hidden.' }
+end)
+
+lib.callback.register('lofi_event:admin:ctfOptions', function(source, o)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+    if type(o) ~= 'table' then return { ok = false, message = 'Bad request.' } end
+
+    local function num(v, lo, hi)
+        v = tonumber(v)
+        if not v or v ~= v then return nil end
+        return math.max(lo, math.min(hi, v))
+    end
+
+    local d = num(o.duration, 1, 180)
+    local c = num(o.countdown, 0, 60)
+    local r = num(o.respawnDelay, 1, 60)
+    local s = num(o.safeSpawnDistance, 0, 1000)
+    local f = num(o.flagReturnSeconds, 5, 600)
+    local pr = num(o.pickupRadius, 1, 15)
+    local cr = num(o.captureRadius, 1, 20)
+    local br = num(o.baseRadius, 3, 40)
+
+    if d then FSCTF.opts.duration = math.floor(d * 60) end
+    if c then FSCTF.opts.countdown = math.floor(c) end
+    if r then FSCTF.opts.respawnDelay = math.floor(r) end
+    if s then FSCTF.opts.safeSpawnDistance = s end
+    if f then FSCTF.opts.flagReturnSeconds = math.floor(f) end
+    if pr then FSCTF.opts.pickupRadius = pr end
+    if cr then FSCTF.opts.captureRadius = cr end
+    if br then FSCTF.opts.baseRadius = br end
+
+    FSCTF.save()
+
+    return { ok = true, message = 'Steal the Flag settings saved.' }
+end)
+
+lib.callback.register('lofi_event:admin:ctfStart', function(source)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+
+    local ok, msg = FSCTF.start(source)
+
+    return { ok = ok, message = msg }
+end)
+
+lib.callback.register('lofi_event:admin:ctfStop', function(source)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+    if not FSCTF.active then return { ok = false, message = 'Steal the Flag is not running.' } end
+
+    FSCTF.finish('stopped by an admin')
+
+    return { ok = true, message = 'Stopped.' }
+end)
+
+-- ── Steal the Flag: country, solo test flag, dropping the flag ───────────────
+
+lib.callback.register('lofi_event:admin:ctfSetCountry', function(source, id, country)
+    return FSCTF.edit(source, id, function(squad)
+        local ctry = FSCTF.countryById(country)
+
+        if not ctry then return { ok = false, message = 'Unknown flag.' } end
+
+        FSCTF.entry(squad).country = ctry.id
+        FSCTF.save()
+        FSCTF.preview(source, true)
+
+        return { ok = true, message = ('%s now carries the %s flag.'):format(squad.name, ctry.label) }
+    end)
+end)
+
+---Where the made-up enemy flag stands in a solo test.
+lib.callback.register('lofi_event:admin:ctfSetTest', function(source)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+    if FSCTF.active then return { ok = false, message = 'Wait for the round to end.' } end
+
+    local at = FSCTF.adminPos(source)
+    if not at then return { ok = false, message = 'Could not read your position.' } end
+
+    FSCTF.setup.__test = { flag = { x = at.x, y = at.y, z = at.z } }
+    FSCTF.save()
+
+    return { ok = true, message = 'Solo test flag placed here.' }
+end)
+
+---Same switch as /eventsolo.
+lib.callback.register('lofi_event:admin:ctfSolo', function(source)
+    local deny = FSCTF.guard(source)
+    if deny then return deny end
+
+    Round.solo = not Round.solo
+
+    return { ok = true, message = Round.solo and 'Solo test mode ON: one squad can start, against a test flag.' or 'Solo test mode OFF.' }
+end)
+
+---A carrier lets go of the flag where they stand.
+RegisterNetEvent('lofi_event:ctf:dropReq', function()
+    local src = source
+
+    if not FSCTF.active or not FSCTF.live then return end
+
+    local cid = cidOf(src)
+    local member, squad = FSCTF.memberOf(cid)
+
+    if not member or not member.ready or not member.carrying or member.ctfDown then return end
+
+    local f = FSCTF.flags[member.carrying]
+    local ped = GetPlayerPed(src)
+
+    if not f or not ped or ped == 0 then return end
+
+    local sid = member.carrying
+
+    FSCTF.drop(f, GetEntityCoords(ped), member.name .. ' dropped it')
+
+    member.noPickFlag = sid
+    member.noPickUntil = os.time() + (FSCTF.cfg().pickupImmunity or 5)
+end)

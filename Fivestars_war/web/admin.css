@@ -250,3 +250,12 @@
 
 @media (max-width: 1100px) { #adminpanel .admin-row { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { #adminpanel * { animation: none !important; transition: none !important; } }
+
+/* Steal the Flag: one row per squad, with its placement buttons */
+#adminpanel .ctf-list { display: flex; flex-direction: column; gap: 6px; margin: 0 !important; }
+#adminpanel .ctf-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 12px 8px 16px;
+    background: rgba(255, 255, 255, .04); box-shadow: inset 3px 0 0 var(--c); }
+#adminpanel .ctf-name { min-width: 130px; font-weight: 700; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: var(--c); }
+#adminpanel .ctf-meta { margin-right: auto; font-weight: 600; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+#adminpanel .ctf-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+#adminpanel .btn.sm { height: 32px; padding: 0 12px !important; font-size: 12px !important; letter-spacing: .1em !important; }

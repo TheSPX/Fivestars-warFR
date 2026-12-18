@@ -660,3 +660,69 @@
         if (d && d.action === 'theme') apply(d.christmas);
     });
 })();
+
+/* Steal the Flag bar: time left, a chip per squad (captures + where its flag is). Driven by lofi_event:ctf:state
+   (sent only on change). The countdown runs locally from the `left` the server last sent. */
+(function () {
+    var bar = document.createElement('div');
+    bar.className = 'ctfhud';
+    bar.innerHTML = '<div class="ctf-top"><span class="ctf-l">STEAL THE FLAG</span><b class="ctf-t">15:00</b></div><div class="ctf-row"></div><div class="ctf-win"></div>';
+    document.body.appendChild(bar);
+
+    var tm = bar.querySelector('.ctf-t'), row = bar.querySelector('.ctf-row'), win = bar.querySelector('.ctf-win');
+    var st = null, at = 0, hideTimer = 0, tickTimer = 0;
+
+    function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+    function fmt(sec) { sec = Math.max(0, Math.floor(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+    function tick() { if (st && st.live) tm.textContent = fmt(st.left - (Date.now() - at) / 1000); }
+
+    function render() {
+        var status = {};
+        (st.flags || []).forEach(function (f) { status[f.id] = f; });
+
+        row.innerHTML = (st.scores || []).map(function (s) {
+            var f = status[s.id], note = '';
+            if (f && f.state === 'carried') note = '<u>STOLEN' + (f.by ? ' BY ' + esc(f.by) : '') + '</u>';
+            else if (f && f.state === 'dropped') note = '<u>DROPPED</u>';
+            return '<span class="ctf-c" style="--c:' + esc(s.hex) + '"><i></i>' + esc(s.name) + '<b>' + s.caps + '</b>' + note + '</span>';
+        }).join('');
+
+        tm.textContent = st.live ? fmt(st.left) : 'GET READY';
+        bar.classList.toggle('wait', !st.live);
+    }
+
+    window.addEventListener('message', function (e) {
+        var d = e.data || {};
+
+        if (d.action !== 'ctfHud') return;
+
+        clearTimeout(hideTimer);
+        clearInterval(tickTimer);
+
+        if (!d.data) {
+            bar.classList.remove('on', 'final');
+            document.body.classList.remove('ctf-on');
+            win.textContent = '';
+            return;
+        }
+
+        st = d.data; at = Date.now();
+        bar.classList.add('on');
+        document.body.classList.add('ctf-on');
+        render();
+
+        if (st.final) {
+            bar.classList.add('final');
+            win.textContent = st.winner ? (st.winner + ' WIN') : 'DRAW';
+            tm.textContent = 'FINAL';
+            hideTimer = setTimeout(function () {
+                bar.classList.remove('on', 'final');
+                document.body.classList.remove('ctf-on');
+            }, 20000);
+        } else {
+            bar.classList.remove('final');
+            win.textContent = '';
+            tickTimer = setInterval(tick, 500);
+        }
+    });
+})();

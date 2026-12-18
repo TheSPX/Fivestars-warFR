@@ -2620,6 +2620,141 @@
         }, function () { /* the confirm button is just a way out */ });
     }
 
+    /* ── Steal the Flag (admin) ─────────────────────────────────────────
+       The admin walks to where a flag should go and presses the button for that squad: the server reads the admin's
+       own position, so this only sends which squad. Everything else (timers, scoring) is decided server-side. */
+    function countryLabel(ctf, id) {
+        var list = ctf.countries || [];
+
+        for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].label;
+
+        return id ? id : 'auto flag';
+    }
+
+    function renderCtfAdmin(ctf) {
+        if (!ctf || !ctf.enabled) return;
+
+        var o = ctf.opts || {};
+        var sub = ctf.active
+            ? (ctf.live ? Math.floor(ctf.left / 60) + ':' + String(ctf.left % 60).padStart(2, '0') + ' left' : 'Starting')
+            : 'Not running';
+        var body = block('Steal the Flag', sub);
+        var acts = el('div', 'actions', body);
+
+        function ctfBtn(parent, label, icon, cls, run) {
+            var b = el('button', 'btn' + (cls ? ' ' + cls : ''), parent);
+
+            b.type = 'button';
+            if (icon) b.appendChild(uiIcon(icon, 15));
+            b.appendChild(document.createTextNode(label));
+            b.addEventListener('click', run);
+
+            return b;
+        }
+
+        if (!ctf.active) {
+            ctfBtn(acts, 'Start', 'check', 'primary on', function () {
+                ask({
+                    title: 'Start Steal the Flag?',
+                    text: 'Every kitted squad is moved to its own flag and the countdown begins. Dying does not eliminate anyone: players respawn at their base. Squads with no base placed cannot play.',
+                    confirm: 'Start'
+                }, function () { act2('admin:ctfStart', []); });
+            });
+        } else {
+            ctfBtn(acts, 'Stop', 'rotate', 'danger on', function () {
+                ask({
+                    title: 'Stop Steal the Flag?',
+                    text: 'The round ends now. The squad with the most captures wins.',
+                    confirm: 'Stop',
+                    danger: true
+                }, function () { act2('admin:ctfStop', []); });
+            });
+        }
+
+        ctfBtn(acts, 'Settings', 'info', '', function () {
+            ask({
+                title: 'Steal the Flag settings',
+                text: 'Saved on the server. They apply to the next round.',
+                confirm: 'Save',
+                fields: [
+                    { key: 'duration', label: 'Round length (minutes)', type: 'number', value: o.duration, min: 1, max: 180 },
+                    { key: 'countdown', label: 'Countdown (seconds)', type: 'number', value: o.countdown, min: 0, max: 60 },
+                    { key: 'respawnDelay', label: 'Respawn delay (seconds)', type: 'number', value: o.respawnDelay, min: 1, max: 60 },
+                    { key: 'baseRadius', label: 'Base size: spawn ring radius (m)', type: 'number', value: o.baseRadius, min: 3, max: 40 },
+                    { key: 'safeSpawnDistance', label: 'Keep spawns this far from enemies (m)', type: 'number', value: o.safeSpawnDistance, min: 0, max: 1000 },
+                    { key: 'flagReturnSeconds', label: 'Dropped flag returns after (seconds)', type: 'number', value: o.flagReturnSeconds, min: 5, max: 600 },
+                    { key: 'pickupRadius', label: 'Pick-up radius (m)', type: 'number', value: o.pickupRadius, min: 1, max: 15 },
+                    { key: 'captureRadius', label: 'Capture radius (m)', type: 'number', value: o.captureRadius, min: 1, max: 20 }
+                ]
+            }, function (values) { act2('admin:ctfOptions', [values]); });
+        });
+
+        if (!ctf.active) {
+            // Solo test: the same switch as /eventsolo. One kitted squad plays against a made-up team's flag.
+            ctfBtn(acts, ctf.solo ? 'Solo test: on' : 'Solo test: off', 'users', ctf.solo ? 'primary on' : '', function () { act2('admin:ctfSolo', []); });
+
+            if (ctf.solo) {
+                ctfBtn(acts, ctf.testPlaced ? 'Move test flag here' : 'Place test flag here', 'maximize', '', function () { act2('admin:ctfSetTest', []); });
+            }
+
+            ctfBtn(acts, 'Show flags', 'eye', '', function () { act2('admin:ctfPreview', [true]); });
+            ctfBtn(acts, 'Hide flags', 'eye', '', function () { act2('admin:ctfPreview', [false]); });
+        }
+
+        var squads = ctf.squads || [];
+
+        if (!squads.length) {
+            el('p', 'quiet', body).textContent = 'No squads yet. Squads appear here as they are created, so each one can be given a flag.';
+            return;
+        }
+
+        if (!ctf.active) {
+            el('p', 'quiet', body).textContent =
+                'Stand where a squad\'s base should be and press Place base here. The flag goes there and the squad spawns around it when the round starts.';
+        }
+
+        var list = el('div', 'ctf-list', body);
+
+        squads.forEach(function (squad) {
+            var row = el('div', 'ctf-row', list);
+
+            row.style.setProperty('--c', squad.hex || '#c9577a');
+            el('span', 'ctf-name', row).textContent = squad.name;
+
+            el('span', 'ctf-meta', row).textContent = ctf.active
+                ? squad.caps + ' capture(s)' + (squad.state && squad.state !== 'home' ? ' · flag ' + squad.state : '')
+                : (squad.flag ? 'Base placed' : 'No base placed') + ' · ' + countryLabel(ctf, squad.country);
+
+            if (ctf.active) return;
+
+            var cell = el('span', 'ctf-acts', row);
+
+            [
+                [squad.flag ? 'Move base here' : 'Place base here', 'admin:ctfSetFlag', 'primary on'],
+                ['Flag: ' + countryLabel(ctf, squad.country), 'country', ''],
+                ['Go to base', 'admin:ctfGoto', ''],
+                ['Remove', 'admin:ctfClear', 'danger on']
+            ].forEach(function (spec) {
+                var b = el('button', 'btn sm' + (spec[2] ? ' ' + spec[2] : ''), cell);
+
+                b.type = 'button';
+                b.textContent = spec[0];
+                b.addEventListener('click', function () {
+                    if (spec[1] !== 'country') return act2(spec[1], [squad.id]);
+
+                    ask({
+                        title: squad.name + ': which flag?',
+                        text: 'The flag planted at the base, and the one carried on the back.',
+                        confirm: 'Cancel',
+                        list: (ctf.countries || []).map(function (ctry) { return { label: ctry.label, sub: '', value: ctry.id }; }),
+                        emptyText: 'No flags are listed in Config.CTF.flags.',
+                        onPick: function (id) { act2('admin:ctfSetCountry', [squad.id, id]); }
+                    }, function () { /* the confirm button is only a way out */ });
+                });
+            });
+        });
+    }
+
     function renderAdmin(state) {
         adminEl.innerHTML = '';
 
@@ -2756,6 +2891,8 @@
                     'Stand where the middle of the fight should be, then place it. It goes up on its own when a round starts.';
             }
         }
+
+        renderCtfAdmin(state.ctf);
 
         // Scoreboard first and on its own: who is winning is the question an
         // admin opens this tab with, and it was buried under four squads.

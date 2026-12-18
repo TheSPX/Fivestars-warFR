@@ -1928,6 +1928,16 @@ local HUB_ACTIONS = {
     ['admin:zoneStop'] = 0,
     ['admin:zoneNext'] = 0,
     ['admin:eyes'] = 1,
+    ['admin:ctfSetFlag'] = 1,
+    ['admin:ctfClear'] = 1,
+    ['admin:ctfSetCountry'] = 2,
+    ['admin:ctfSetTest'] = 0,
+    ['admin:ctfSolo'] = 0,
+    ['admin:ctfGoto'] = 1,
+    ['admin:ctfPreview'] = 1,
+    ['admin:ctfOptions'] = 1,
+    ['admin:ctfStart'] = 0,
+    ['admin:ctfStop'] = 0,
     ['admin:goto'] = 1,
     ['admin:kill'] = 1,
     ['admin:invite'] = 2,
@@ -2417,7 +2427,7 @@ RegisterNetEvent('lofi_event:transport', function(dest)
         SetGameplayCamRelativeHeading(0.0)
         DoScreenFadeIn(fadeIn)
 
-        notify('inform', 'An admin brought you to the event.', 'Event')
+        notify('inform', dest.msg or 'An admin brought you to the event.', 'Event')
 
         transporting = false
     end)
@@ -2796,6 +2806,7 @@ end)
 
 -- Teammate nameplates: name + health + armour over each living squad-mate, drawn natively (no NUI traffic).
 CreateThread(function()
+    local npHex, npR, npG, npB
     local function hexRgb(h)
         h = tostring(h or '#c9577a'):gsub('#', '')
         return tonumber(h:sub(1, 2), 16) or 201, tonumber(h:sub(3, 4), 16) or 87, tonumber(h:sub(5, 6), 16) or 122
@@ -2805,7 +2816,12 @@ CreateThread(function()
         if cfg and cfg.enabled and hudVisible and Squad and Squad.members then
             local me = PlayerPedId()
             local mp = GetEntityCoords(me)
-            local r, g, b = hexRgb(Squad.colorHex)
+            -- the colour only changes with the squad, so parse it once, not every frame
+            if npHex ~= Squad.colorHex then
+                npHex = Squad.colorHex
+                npR, npG, npB = hexRgb(npHex)
+            end
+            local r, g, b = npR, npG, npB
             local drew = false
             for i = 1, #Squad.members do
                 local m = Squad.members[i]
@@ -3088,4 +3104,353 @@ CreateThread(function()
             end
         end
     end
+end)
+
+-- ══════════════════════════════════════════════════════════════════════════
+--  STEAL THE FLAG: what the player sees. The server decides everything (who holds what, who scored); this only
+--  draws it: map blips, a marker on flags that are close, and it keeps the carrier out of vehicles.
+--  Global table, not locals: this file is close to Lua's local limit.
+-- ══════════════════════════════════════════════════════════════════════════
+CTF = { carrying = false, state = nil, blips = {}, near = {}, hold = nil }
+
+function CTF.rgb(hex)
+    hex = tostring(hex or '#c9577a'):gsub('#', '')
+    return tonumber(hex:sub(1, 2), 16) or 201, tonumber(hex:sub(3, 4), 16) or 87, tonumber(hex:sub(5, 6), 16) or 122
+end
+
+function CTF.clearBlips()
+    for _, set in pairs(CTF.blips) do
+        for _, b in pairs(set) do
+            if b and DoesBlipExist(b) then RemoveBlip(b) end
+        end
+    end
+
+    CTF.blips = {}
+end
+
+function CTF.makeBlip(x, y, z, sprite, colour, scale, name, pulse)
+    local b = AddBlipForCoord(x + 0.0, y + 0.0, z + 0.0)
+
+    SetBlipSprite(b, sprite)
+    SetBlipColour(b, colour or 0)
+    SetBlipScale(b, scale + 0.0)
+    SetBlipAsShortRange(b, false)
+    if pulse then SetBlipFlashes(b, true) end
+
+    BeginTextCommandSetBlipName('STRING')
+    AddTextComponentSubstringPlayerName(name)
+    EndTextCommandSetBlipName(b)
+
+    return b
+end
+
+---Rebuilt from the server's state each time it changes (it only sends on change), so there is no per-frame work.
+function CTF.refreshBlips()
+    CTF.clearBlips()
+
+    local s = CTF.state
+
+    if not s or not s.active then return end
+
+    for i = 1, #s.flags do
+        local f = s.flags[i]
+        local set = {}
+
+        -- the base
+        set.home = CTF.makeBlip(f.hx, f.hy, f.hz, 38, f.blip, 0.9, f.name .. ' flag (base)', false)
+
+        -- a flag that is away from home: on the carrier (revealed to everybody) or on the ground
+        if f.state == 'carried' and s.reveal ~= false then
+            set.moving = CTF.makeBlip(f.x, f.y, f.z, 126, f.blip, 1.1, f.name .. ' flag: ' .. (f.by or 'carrier'), true)
+        elseif f.state == 'dropped' then
+            set.moving = CTF.makeBlip(f.x, f.y, f.z, 126, f.blip, 1.0, f.name .. ' flag (dropped)', true)
+        end
+
+        CTF.blips[f.id] = set
+    end
+end
+
+RegisterNetEvent('lofi_event:ctf:state', function(p)
+    if type(p) ~= 'table' then return end
+
+    if not p.active and not p.final then
+        CTF.state, CTF.near = nil, {}
+        CTF.clearBlips()
+        SendNUIMessage({ action = 'ctfHud', data = false })
+        return
+    end
+
+    CTF.state = p
+    CTF.refreshBlips()
+    SendNUIMessage({ action = 'ctfHud', data = (not p.preview) and p or false })
+
+    if p.final then CTF.near = {} end
+
+    CreateThread(CTF.syncProps)
+end)
+
+RegisterNetEvent('lofi_event:ctf:carry', function(on)
+    CTF.carrying = on and true or false
+
+    if not CTF.carrying then return end
+
+    notify('inform', 'You have the flag. Take it to your own flag, or press ' .. (Config.CTF and Config.CTF.dropKey or 'G') .. ' to drop it.', 'Steal the Flag')
+
+    -- a flag cannot ride in a car: out you get
+    local ped = PlayerPedId()
+
+    if IsPedInAnyVehicle(ped, false) then TaskLeaveVehicle(ped, GetVehiclePedIsIn(ped, false), 16) end
+end)
+
+-- Keep the carrier on foot: only runs while carrying, so it costs nothing the rest of the time.
+CreateThread(function()
+    while true do
+        if CTF.carrying then
+            DisableControlAction(0, 23, true)    -- enter vehicle
+            Wait(0)
+        else
+            Wait(500)
+        end
+    end
+end)
+
+-- Slow discovery: which flags are within 150 m. Only these are drawn per frame.
+CreateThread(function()
+    while true do
+        local s = CTF.state
+
+        if s and s.active then
+            local me = GetEntityCoords(PlayerPedId())
+            local near = {}
+
+            for i = 1, #s.flags do
+                local f = s.flags[i]
+
+                if f.state ~= 'carried' then
+                    local at = vector3(f.x, f.y, f.z)
+
+                    if #(me - at) <= 150.0 then
+                        local r, g, b = CTF.rgb(f.hex)
+                        near[#near + 1] = { x = f.x, y = f.y, z = f.z, r = r, g = g, b = b, name = f.name, home = f.state == 'home' }
+                    end
+                end
+            end
+
+            CTF.near = near
+            Wait(500)
+        else
+            CTF.near = {}
+            Wait(1000)
+        end
+    end
+end)
+
+-- Per-frame drawing, only while a flag is close.
+CreateThread(function()
+    while true do
+        local near = CTF.near
+
+        if #near == 0 then
+            Wait(500)
+        else
+            for i = 1, #near do
+                local f = near[i]
+
+                -- ground ring (the pickup / capture area)
+                DrawMarker(1, f.x, f.y, f.z - 0.95, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 4.0, 0.6, f.r, f.g, f.b, 110, false, false, 2, false, nil, nil, false)
+
+                local on, sx, sy = GetScreenCoordFromWorldCoord(f.x, f.y, f.z + 1.6)
+
+                if on then
+                    SetTextFont(4); SetTextScale(0.0, 0.34); SetTextColour(f.r, f.g, f.b, 255); SetTextOutline(); SetTextCentre(true)
+                    BeginTextCommandDisplayText('STRING')
+                    AddTextComponentSubstringPlayerName((f.name or '?'):upper() .. (f.home and ' FLAG' or ' FLAG - DROPPED'))
+                    EndTextCommandDisplayText(sx, sy)
+                end
+            end
+
+            Wait(0)
+        end
+    end
+end)
+
+-- ── the flag props ─────────────────────────────────────────────────────────
+-- Local objects, one per flag, made and deleted here (never networked). A flag at home or on the ground is planted
+-- at its spot while you are within 250 m. A carried flag is attached to the carrier's back, on every client that has
+-- the carrier in scope. The server only says where each flag is and who holds it.
+CTF.props = {}
+CTF.syncing = false
+
+function CTF.carryCfg()
+    return (Config.CTF and Config.CTF.carry) or { bone = 24816, x = 0.0, y = -0.18, z = 0.0, rx = 0.0, ry = 0.0, rz = 0.0 }
+end
+
+function CTF.loadModel(name)
+    local hash = joaat(name)
+
+    if not IsModelInCdimage(hash) then return nil end
+
+    RequestModel(hash)
+
+    local t = GetGameTimer() + 3000
+
+    while not HasModelLoaded(hash) and GetGameTimer() < t do Wait(25) end
+
+    return HasModelLoaded(hash) and hash or nil
+end
+
+function CTF.dropProp(id)
+    local p = CTF.props[id]
+
+    if p and p.obj and DoesEntityExist(p.obj) then
+        DetachEntity(p.obj, true, true)
+        DeleteEntity(p.obj)
+    end
+
+    if p and p.hash then SetModelAsNoLongerNeeded(p.hash) end
+
+    CTF.props[id] = nil
+end
+
+---Stand a flag on the ground. The model's pivot is not at its foot, so the lowest point of the model (from its
+---dimensions) is put on the ground height instead of the pivot, and it is kept upright. Returns true once the
+---ground was actually found (collision is not loaded far away, so a far flag is fixed again when you get close).
+function CTF.ground(obj, hash, x, y, z)
+    local found, gz = GetGroundZFor_3dCoord(x + 0.0, y + 0.0, z + 3.0, false)
+    local minDim = GetModelDimensions(hash)
+    local base = found and gz or z
+    local lift = minDim and -minDim.z or 0.0
+
+    SetEntityRotation(obj, 0.0, 0.0, 0.0, 2, true)
+    SetEntityCoordsNoOffset(obj, x + 0.0, y + 0.0, base + lift, false, false, false)
+    FreezeEntityPosition(obj, true)
+
+    return found and true or false
+end
+
+function CTF.attach(obj, ped)
+    local k = CTF.carryCfg()
+
+    AttachEntityToEntity(obj, ped, GetPedBoneIndex(ped, k.bone or 24816), k.x + 0.0, k.y + 0.0, k.z + 0.0,
+        k.rx + 0.0, k.ry + 0.0, k.rz + 0.0, true, true, false, false, 2, true)
+end
+
+---Make the props match the state. Only one pass runs at a time.
+function CTF.syncProps()
+    if CTF.syncing then return end
+
+    CTF.syncing = true
+
+    local s = CTF.state
+    local want = {}
+
+    if s and s.active and s.flags then
+        local me = GetEntityCoords(PlayerPedId())
+
+        for i = 1, #s.flags do
+            local f = s.flags[i]
+
+            if f.state == 'carried' and f.sid then
+                local pl = GetPlayerFromServerId(f.sid)
+                local ped = pl ~= -1 and GetPlayerPed(pl) or 0
+
+                if ped ~= 0 and DoesEntityExist(ped) then
+                    want[f.id] = { mode = 'carry', model = f.carryModel or f.model, ped = ped, key = 'c' .. f.sid }
+                end
+            elseif #(me - vector3(f.x, f.y, f.z)) <= 250.0 then
+                want[f.id] = { mode = 'ground', model = f.model, x = f.x, y = f.y, z = f.z,
+                    key = ('g%.0f:%.0f'):format(f.x, f.y) }
+            end
+        end
+    end
+
+    for id, p in pairs(CTF.props) do
+        local w = want[id]
+
+        if not w or w.key ~= p.key or w.model ~= p.model or (p.obj and not DoesEntityExist(p.obj)) then CTF.dropProp(id) end
+    end
+
+    for id, p in pairs(CTF.props) do
+        if p.mode == 'ground' and not p.grounded and p.obj and DoesEntityExist(p.obj) then
+            local me = GetEntityCoords(PlayerPedId())
+
+            if #(me - vector3(p.x, p.y, p.z)) <= 80.0 then
+                p.grounded = CTF.ground(p.obj, p.hash, p.x, p.y, p.z)
+            end
+        end
+    end
+
+    for id, w in pairs(want) do
+        if not CTF.props[id] and w.model then
+            local hash = CTF.loadModel(w.model)
+
+            if hash then
+                local obj, grounded
+
+                if w.mode == 'carry' then
+                    local at = GetEntityCoords(w.ped)
+                    obj = CreateObject(hash, at.x, at.y, at.z, false, false, false)
+                    SetEntityCollision(obj, false, false)
+                    CTF.attach(obj, w.ped)
+                else
+                    obj = CreateObject(hash, w.x, w.y, w.z, false, false, false)
+                    SetEntityCollision(obj, false, false)
+                    grounded = CTF.ground(obj, hash, w.x, w.y, w.z)
+                end
+
+                CTF.props[id] = { obj = obj, key = w.key, model = w.model, hash = hash, mode = w.mode,
+                    x = w.x, y = w.y, z = w.z, grounded = grounded }
+            end
+        end
+    end
+
+    CTF.syncing = false
+end
+
+-- Keeps props in step with players moving in and out of range, and carriers streaming in and out.
+CreateThread(function()
+    while true do
+        if CTF.state and CTF.state.active then
+            CTF.syncProps()
+            Wait(750)
+        else
+            if next(CTF.props) then CTF.syncProps() end
+            Wait(1500)
+        end
+    end
+end)
+
+-- /ctfoffset x y z rx ry rz : move the carried flag on your own back to find the right fit, then copy it into config.lua.
+RegisterCommand('ctfoffset', function(_, args)
+    local k = CTF.carryCfg()
+
+    if #args >= 3 then
+        k.x, k.y, k.z = tonumber(args[1]) or k.x, tonumber(args[2]) or k.y, tonumber(args[3]) or k.z
+        k.rx, k.ry, k.rz = tonumber(args[4]) or k.rx or 0.0, tonumber(args[5]) or k.ry or 0.0, tonumber(args[6]) or k.rz or 0.0
+
+        for id, p in pairs(CTF.props) do
+            if p.key and p.key:sub(1, 1) == 'c' and p.obj and DoesEntityExist(p.obj) then
+                local pl = GetPlayerFromServerId(tonumber(p.key:sub(2)))
+                if pl ~= -1 then CTF.attach(p.obj, GetPlayerPed(pl)) end
+            end
+        end
+    end
+
+    print(('ctf carry offset: x=%.2f y=%.2f z=%.2f  rx=%.1f ry=%.1f rz=%.1f'):format(k.x, k.y, k.z, k.rx or 0, k.ry or 0, k.rz or 0))
+    notify('inform', ('Carry offset: %.2f %.2f %.2f / %.0f %.0f %.0f'):format(k.x, k.y, k.z, k.rx or 0, k.ry or 0, k.rz or 0), 'Steal the Flag')
+end, false)
+
+-- Drop the flag you are carrying. The server checks you really are the carrier.
+RegisterCommand('dropflag', function()
+    if CTF.carrying then TriggerServerEvent('lofi_event:ctf:dropReq') end
+end, false)
+
+RegisterKeyMapping('dropflag', 'Steal the Flag: drop the flag', 'keyboard', (Config.CTF and Config.CTF.dropKey) or 'G')
+
+AddEventHandler('onResourceStop', function(res)
+    if res ~= GetCurrentResourceName() then return end
+
+    for id in pairs(CTF.props) do CTF.dropProp(id) end
+
+    CTF.clearBlips()
 end)

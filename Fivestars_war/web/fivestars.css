@@ -473,3 +473,23 @@ body.gs-dragging, body.gs-dragging * { cursor: grabbing !important; }
 .dr-note { margin: 14px 0 0; font-size: 12px; line-height: 1.5; color: var(--fs-muted); }
 .dr-acts { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 @media (max-width: 900px) { .dr-body { grid-template-columns: 1fr; } }
+
+/* ── Steal the Flag bar ───────────────────────────────── */
+.ctfhud { position: fixed; top: 2.5%; left: 50%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 8px;
+    pointer-events: none; z-index: 30; font-family: var(--fs-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--fs-ink);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.ctfhud.on { display: flex; }
+.ctfhud .ctf-top { display: flex; align-items: center; gap: 12px; padding: 7px 18px; border-radius: 999px; background: var(--fs-glass);
+    box-shadow: inset 0 0 0 1px var(--fs-line); }
+.ctfhud .ctf-l { font-size: 10px; color: var(--fs-muted); }
+.ctfhud .ctf-t { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4.2em; text-align: center; }
+.ctfhud.wait .ctf-t { color: var(--fs-crimson); }
+.ctfhud .ctf-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 70vw; }
+.ctfhud .ctf-c { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: var(--fs-glass);
+    box-shadow: inset 0 0 0 1px var(--fs-line); font-size: 11px; }
+.ctfhud .ctf-c i { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--fs-crimson)); }
+.ctfhud .ctf-c b { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--c, var(--fs-ink)); }
+.ctfhud .ctf-c u { text-decoration: none; font-size: 9px; color: var(--fs-crimson); border-left: 1px solid var(--fs-line); padding-left: 7px; }
+.ctfhud .ctf-win { font-family: var(--fs-display); font-size: 44px; letter-spacing: .06em; display: none; }
+.ctfhud.final .ctf-win { display: block; }
+body.ctf-on .rhud, body.ctf-on .zone { display: none !important; }

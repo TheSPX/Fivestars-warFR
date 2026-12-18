@@ -22,6 +22,11 @@
             { id: 3, name: 'Delta', count: 2, size: 8, alive: 1, down: 0, waiting: 0, colorHex: '#dcc06c', members: [
                 m(1, 'Nina Cole', { leader: true, health: 70, kills: 3, deaths: 1 }), m(2, 'Dale Owen', { eliminated: true, health: 0, dead: true, deaths: 1 })] }
         ],
+        ctf: { enabled: true, active: false, live: false, left: 0, solo: true, testPlaced: false, countries: [{ id: 'us', label: 'United States' }, { id: 'france', label: 'France' }, { id: 'germany', label: 'Germany' }], opts: { duration: 15, countdown: 10, respawnDelay: 5, safeSpawnDistance: 100, flagReturnSeconds: 30, pickupRadius: 3, captureRadius: 4 },
+            squads: [
+                { id: 1, name: 'Alpha', hex: '#e0646f', flag: { x: 1, y: 2, z: 3 }, country: 'france', caps: 0 },
+                { id: 2, name: 'Bravo', hex: '#6f9fdc', flag: { x: 1, y: 2, z: 3 }, caps: 0 },
+                { id: 3, name: 'Delta', hex: '#dcc06c', caps: 0 }] },
         vaults: [
             { name: 'Mike Lowrey', citizenid: 'AB12', squad: 'Alpha', slots: 14, online: true },
             { name: 'Ghost Player', citizenid: 'ZZ99', squad: null, slots: 6, online: false, orphan: true }

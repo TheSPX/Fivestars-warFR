@@ -116,7 +116,7 @@ Config.SimInterval = 4      -- seconds between simulated eliminations
 -- god -> admin -> mod (lines 109-110), so a god holds `admin` but an admin never
 -- holds `god`. Gods promoted from the DB pass too -- lofi_adminperms maps
 -- admin_group owner/head_administrator/developer onto god.
-Config.AdminPermission = 'god'  -- qbcore god only (live). The dev box has no god ace: set 'admin' there
+Config.AdminPermission = 'admin'  -- this box: group.admin holds the 'admin' ace
 
 -- Who actually gets /eventadmin and the admin panel.
 --
@@ -155,8 +155,8 @@ Config.AdminPermission = 'god'  -- qbcore god only (live). The dev box has no go
 -- lost anything: HARDVIBZ is line 144 and lofi/3ayel is line 133. Paste them
 -- back only if you want to narrow the panel to SOME gods -- filled, the rule
 -- becomes god AND on this list.
---   'license:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',   -- HARDVIBZ / Mark Geragos (runs the event)
---   'license:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',   -- lofi / 3ayel (owner-dev, server.cfg god)
+--   'license:a1c7cb21bc17435c7426f2e852fdbabf1a2c5593',   -- HARDVIBZ / Mark Geragos (runs the event)
+--   'license:02fa48057f6b7394b8824fd2596a70e78cb6ec0f',   -- lofi / 3ayel (owner-dev, server.cfg god)
 Config.AdminLicenses = {}
 
 -- DEAD since 2026-10-24 and read by nothing. It used to let the ACE in as a
@@ -873,3 +873,63 @@ Config.WebhookColor = 3447003       -- blue
 -- Print a line for every outfit re-apply and vault write. Noisy; for when
 -- something is misbehaving.
 Config.Debug = false
+
+-- ── Steal the Flag ────────────────────────────────────────────────────────
+--
+--  A second game mode. Every squad gets a base and a flag. Steal an enemy flag and carry it back to your OWN flag
+--  (your flag has to be at home) to score. Most captures when the clock runs out wins.
+--  Death is not final here: you respawn at your own base after a short delay, on the spawn point furthest from the
+--  enemy, with your kit refreshed. A flag you were carrying drops where you died.
+--
+--  Admins place each squad's flag and spawn points, change the timers and start or stop it from
+--  /eventadmin > Steal the Flag. The commands /ctfstart, /ctfstop and /ctfspot still work.
+Config.CTF = {
+    enabled = true,
+
+    command     = 'ctfstart',
+    stopCommand = 'ctfstop',
+    spotCommand = 'ctfspot',
+
+    duration  = 900,     -- seconds the round runs once it is live (15 min)
+    countdown = 10,      -- seconds of frozen countdown after everybody is moved to their base
+
+    respawnDelay        = 5,       -- seconds between going down and standing up at base
+    safeSpawnDistance   = 100.0,   -- a spawn point must be at least this far from every enemy, else the furthest one is used
+    resupplyOnRespawn   = true,    -- clear and re-issue the loadout on respawn
+    returnOnEnd         = true,    -- move everybody back to where they stood when the round started
+
+    -- The flag prop. `id` is what the admin picks per squad in the panel, `model` is planted at the base,
+    -- `carryModel` is the one that rides on a carrier's back (the small variant of the same flag).
+    flags = {
+        { id = 'us',       label = 'United States', model = 'prop_flag_us',       carryModel = 'prop_flag_us_s' },
+        { id = 'uk',       label = 'United Kingdom', model = 'prop_flag_uk',      carryModel = 'prop_flag_uk_s' },
+        { id = 'france',   label = 'France',        model = 'prop_flag_france',   carryModel = 'prop_flag_france_s' },
+        { id = 'germany',  label = 'Germany',       model = 'prop_flag_german',   carryModel = 'prop_flag_german_s' },
+        { id = 'russia',   label = 'Russia',        model = 'prop_flag_russia',   carryModel = 'prop_flag_russia_s' },
+        { id = 'japan',    label = 'Japan',         model = 'prop_flag_japan',    carryModel = 'prop_flag_japan_s' },
+        { id = 'mexico',   label = 'Mexico',        model = 'prop_flag_mexico',   carryModel = 'prop_flag_mexico_s' },
+        { id = 'canada',   label = 'Canada',        model = 'prop_flag_canada',   carryModel = 'prop_flag_canada_s' },
+        { id = 'ireland',  label = 'Ireland',       model = 'prop_flag_ireland',  carryModel = 'prop_flag_ireland_s' },
+        { id = 'scotland', label = 'Scotland',      model = 'prop_flag_scotland', carryModel = 'prop_flag_scotland_s' },
+        { id = 'eu',       label = 'European Union', model = 'prop_flag_eu',      carryModel = 'prop_flag_eu_s' },
+        { id = 'sa',       label = 'San Andreas',   model = 'prop_flag_sa',       carryModel = 'prop_flag_sa_s' },
+    },
+
+    -- How the carried flag sits on the back (bone 24816 = upper spine). Tune live in game with
+    -- /ctfoffset x y z rx ry rz, then copy the numbers here.
+    carry = { bone = 24816, x = 0.0, y = -0.18, z = 0.0, rx = 0.0, ry = 0.0, rz = 0.0 },
+
+    dropKey          = 'G',       -- default key to drop a carried flag (also /dropflag). Players can rebind it.
+    pickupImmunity   = 5,         -- seconds a player who dropped a flag cannot lift that same flag again
+    baseRadius        = 8.0,       -- metres: the squad spawns in a ring this far around its flag
+    pickupRadius      = 3.0,       -- metres to lift an enemy flag (or recover your own dropped one)
+    captureRadius     = 4.0,       -- metres from your own flag to score
+    needOwnFlagHome   = true,      -- you cannot score while your own flag is stolen or on the ground
+    flagReturnSeconds = 30,        -- a dropped flag goes home by itself after this long
+    revealCarrier     = true,      -- the carrier is shown on every squad's map
+
+    -- Bases are placed in the admin panel (/eventadmin > Steal the Flag): stand where the flag goes and press
+    -- the button for that squad (placed in the admin panel, saved in ctf_setup.json). Optional fallback for squads
+    -- nobody placed a flag for: spots dealt at random from this list. /ctfspot prints a line to paste here.
+    bases = {},
+}
