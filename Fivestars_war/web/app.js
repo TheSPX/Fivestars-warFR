@@ -2623,14 +2623,6 @@
     /* ── Steal the Flag (admin) ─────────────────────────────────────────
        The admin walks to where a flag should go and presses the button for that squad: the server reads the admin's
        own position, so this only sends which squad. Everything else (timers, scoring) is decided server-side. */
-    function countryLabel(ctf, id) {
-        var list = ctf.countries || [];
-
-        for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].label;
-
-        return id ? id : 'auto flag';
-    }
-
     function renderCtfAdmin(ctf) {
         if (!ctf || !ctf.enabled) return;
 
@@ -2723,7 +2715,7 @@
 
             el('span', 'ctf-meta', row).textContent = ctf.active
                 ? squad.caps + ' capture(s)' + (squad.state && squad.state !== 'home' ? ' · flag ' + squad.state : '')
-                : (squad.flag ? 'Base placed' : 'No base placed') + ' · ' + countryLabel(ctf, squad.country);
+                : (squad.flag ? 'Base placed' : 'No base placed');
 
             if (ctf.active) return;
 
@@ -2731,7 +2723,6 @@
 
             [
                 [squad.flag ? 'Move base here' : 'Place base here', 'admin:ctfSetFlag', 'primary on'],
-                ['Flag: ' + countryLabel(ctf, squad.country), 'country', ''],
                 ['Go to base', 'admin:ctfGoto', ''],
                 ['Remove', 'admin:ctfClear', 'danger on']
             ].forEach(function (spec) {
@@ -2739,18 +2730,7 @@
 
                 b.type = 'button';
                 b.textContent = spec[0];
-                b.addEventListener('click', function () {
-                    if (spec[1] !== 'country') return act2(spec[1], [squad.id]);
-
-                    ask({
-                        title: squad.name + ': which flag?',
-                        text: 'The flag planted at the base, and the one carried on the back.',
-                        confirm: 'Cancel',
-                        list: (ctf.countries || []).map(function (ctry) { return { label: ctry.label, sub: '', value: ctry.id }; }),
-                        emptyText: 'No flags are listed in Config.CTF.flags.',
-                        onPick: function (id) { act2('admin:ctfSetCountry', [squad.id, id]); }
-                    }, function () { /* the confirm button is only a way out */ });
-                });
+                b.addEventListener('click', function () { act2(spec[1], [squad.id]); });
             });
         });
     }

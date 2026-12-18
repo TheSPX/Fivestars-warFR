@@ -5688,29 +5688,6 @@ function FSCTF.near(a, b, r)
     return (dx * dx + dy * dy) <= r * r and math.abs(a.z - b.z) <= math.max(r, 4.0)
 end
 
-function FSCTF.countries()
-    return FSCTF.cfg().flags or {}
-end
-
-function FSCTF.countryById(id)
-    for _, ctry in ipairs(FSCTF.countries()) do
-        if ctry.id == id then return ctry end
-    end
-end
-
----The squad's own choice if nobody else has it, otherwise the first one still free.
-function FSCTF.pickCountry(want, used)
-    local c = want and FSCTF.countryById(want)
-
-    if c and not used[c.id] then used[c.id] = true return c end
-
-    for _, ctry in ipairs(FSCTF.countries()) do
-        if not used[ctry.id] then used[ctry.id] = true return ctry end
-    end
-
-    return FSCTF.countries()[1] or { id = 'none', label = 'Flag', model = 'prop_flag_us', carryModel = 'prop_flag_us_s' }
-end
-
 function FSCTF.say(text, sub)
     announce(text, sub)
 end
@@ -5740,7 +5717,6 @@ function FSCTF.payload(final)
 
         flags[#flags + 1] = {
             id = sid, name = f.name, hex = f.hex, blip = f.blip, state = state, by = who, sid = csid,
-            model = f.model, carryModel = f.carryModel, country = f.countryLabel,
             x = p.x, y = p.y, z = p.z, hx = f.home.x, hy = f.home.y, hz = f.home.z,
         }
     end
@@ -6111,7 +6087,6 @@ function FSCTF.start(source)
 
     local token = FSCTF.token
     local count = math.max(0, cfg.countdown or 10)
-    local used = {}
 
     for i, squad in ipairs(squads) do
         local base = bases[i]
@@ -6119,11 +6094,8 @@ function FSCTF.start(source)
         local home = vector3(base.flag.x, base.flag.y, base.flag.z)
 
         squad.ctfBase = base
-        local ctry = FSCTF.pickCountry(FSCTF.setup[squad.name] and FSCTF.setup[squad.name].country, used)
-
         FSCTF.flags[squad.id] = { sid = squad.id, name = squad.name, hex = color.hex, blip = color.blip,
-            home = home, pos = home, base = base.name, country = ctry.id, countryLabel = ctry.label,
-            model = ctry.model, carryModel = ctry.carryModel or ctry.model }
+            home = home, pos = home, base = base.name }
         FSCTF.scores[squad.id] = { caps = 0, last = 0 }
 
         local spawns = FSCTF.spawnsOf(base)
@@ -6159,10 +6131,8 @@ function FSCTF.start(source)
         local set = FSCTF.setup.__test
         local mine = bases[1].flag
         local home = (set and set.flag) and vector3(set.flag.x, set.flag.y, set.flag.z) or vector3(mine.x + 40.0, mine.y, mine.z)
-        local ctry = FSCTF.pickCountry(nil, used)
 
-        FSCTF.flags[-1] = { sid = -1, name = 'Test Team', hex = '#8a8f98', blip = 3, home = home, pos = home, base = 'Test flag',
-            country = ctry.id, countryLabel = ctry.label, model = ctry.model, carryModel = ctry.carryModel or ctry.model }
+        FSCTF.flags[-1] = { sid = -1, name = 'Test Team', hex = '#8a8f98', blip = 3, home = home, pos = home, base = 'Test flag' }
         FSCTF.scores[-1] = { caps = 0, last = 0 }
     end
 
@@ -6353,9 +6323,7 @@ function FSCTF.preview(src, on)
 
         if e and e.flag then
             local c = Config.Colors[squad.color] or Config.Colors[1]
-            local ctry = FSCTF.countryById(e.country) or FSCTF.countries()[1] or {}
             flags[#flags + 1] = { id = squad.id, name = squad.name, hex = c.hex, blip = c.blip, state = 'home',
-                model = ctry.model, country = ctry.label,
                 x = e.flag.x, y = e.flag.y, z = e.flag.z, hx = e.flag.x, hy = e.flag.y, hz = e.flag.z }
         end
     end
@@ -6375,7 +6343,6 @@ function FSCTF.view()
         squads[#squads + 1] = {
             id = squad.id, name = squad.name, hex = c.hex,
             flag = e and e.flag or nil,
-            country = e and e.country or nil,
             caps = sc and sc.caps or 0,
             state = f and (f.carrier and 'carried' or f.droppedAt and 'dropped' or 'home') or nil,
         }
@@ -6392,11 +6359,6 @@ function FSCTF.view()
         squads = squads,
         solo = Round.solo and true or false,
         testPlaced = FSCTF.setup.__test and FSCTF.setup.__test.flag and true or false,
-        countries = (function()
-            local out = {}
-            for _, ctry in ipairs(FSCTF.countries()) do out[#out + 1] = { id = ctry.id, label = ctry.label } end
-            return out
-        end)(),
         opts = {
             duration = math.floor((cfg.duration or 900) / 60),
             countdown = cfg.countdown or 10,
@@ -6528,20 +6490,6 @@ lib.callback.register('lofi_event:admin:ctfStop', function(source)
 end)
 
 -- ── Steal the Flag: country, solo test flag, dropping the flag ───────────────
-
-lib.callback.register('lofi_event:admin:ctfSetCountry', function(source, id, country)
-    return FSCTF.edit(source, id, function(squad)
-        local ctry = FSCTF.countryById(country)
-
-        if not ctry then return { ok = false, message = 'Unknown flag.' } end
-
-        FSCTF.entry(squad).country = ctry.id
-        FSCTF.save()
-        FSCTF.preview(source, true)
-
-        return { ok = true, message = ('%s now carries the %s flag.'):format(squad.name, ctry.label) }
-    end)
-end)
 
 ---Where the made-up enemy flag stands in a solo test.
 lib.callback.register('lofi_event:admin:ctfSetTest', function(source)

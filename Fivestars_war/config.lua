@@ -898,27 +898,9 @@ Config.CTF = {
     resupplyOnRespawn   = true,    -- clear and re-issue the loadout on respawn
     returnOnEnd         = true,    -- move everybody back to where they stood when the round started
 
-    -- The flag prop. `id` is what the admin picks per squad in the panel, `model` is planted at the base,
-    -- `carryModel` is the one that rides on a carrier's back (the small variant of the same flag).
-    flags = {
-        { id = 'us',       label = 'United States', model = 'prop_flag_us',       carryModel = 'prop_flag_us_s' },
-        { id = 'uk',       label = 'United Kingdom', model = 'prop_flag_uk',      carryModel = 'prop_flag_uk_s' },
-        { id = 'france',   label = 'France',        model = 'prop_flag_france',   carryModel = 'prop_flag_france_s' },
-        { id = 'germany',  label = 'Germany',       model = 'prop_flag_german',   carryModel = 'prop_flag_german_s' },
-        { id = 'russia',   label = 'Russia',        model = 'prop_flag_russia',   carryModel = 'prop_flag_russia_s' },
-        { id = 'japan',    label = 'Japan',         model = 'prop_flag_japan',    carryModel = 'prop_flag_japan_s' },
-        { id = 'mexico',   label = 'Mexico',        model = 'prop_flag_mexico',   carryModel = 'prop_flag_mexico_s' },
-        { id = 'canada',   label = 'Canada',        model = 'prop_flag_canada',   carryModel = 'prop_flag_canada_s' },
-        { id = 'ireland',  label = 'Ireland',       model = 'prop_flag_ireland',  carryModel = 'prop_flag_ireland_s' },
-        { id = 'scotland', label = 'Scotland',      model = 'prop_flag_scotland', carryModel = 'prop_flag_scotland_s' },
-        { id = 'eu',       label = 'European Union', model = 'prop_flag_eu',      carryModel = 'prop_flag_eu_s' },
-        { id = 'sa',       label = 'San Andreas',   model = 'prop_flag_sa',       carryModel = 'prop_flag_sa_s' },
-    },
-
-    -- How the carried flag sits on the back (bone 24816 = upper spine). Tune live in game with
-    -- /ctfoffset x y z rx ry rz, then copy the numbers here.
-    carry = { bone = 24816, x = 0.0, y = -0.18, z = 0.0, rx = 0.0, ry = 0.0, rz = 0.0 },
-
+    -- The flag is drawn, not spawned: a glowing area (as wide as captureRadius) with a flag shape floating in the
+    -- middle, in the squad's colour. A carried flag floats above the carrier's head.
+    flagScale        = 0.65,      -- size of the floating flag at a base (1.0 = full size, smaller = smaller)
     dropKey          = 'G',       -- default key to drop a carried flag (also /dropflag). Players can rebind it.
     pickupImmunity   = 5,         -- seconds a player who dropped a flag cannot lift that same flag again
     baseRadius        = 8.0,       -- metres: the squad spawns in a ring this far around its flag
